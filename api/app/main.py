@@ -2,18 +2,23 @@
 
 - Expone los datos almacenados en PostgreSQL para el dashboard (Dash).
 - Permite lanzar la obtención de datos desde la API de ESPN (ETL).
+- Sirve las predicciones del modelo en producción (champion de MLflow).
 - Documentación interactiva en /docs (Swagger UI).
 """
 import asyncio
 import logging
 from contextlib import asynccontextmanager
 from datetime import date
+from functools import cache
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Query, status
 from pydantic import BaseModel, Field, model_validator
 
-from . import config, consultas, ingesta
+from . import config, consultas, ingesta, predicciones
 from .db import consultar_uno, pool
+from .ml import datos
+from .ml.servicio import SinModelo
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("api")
@@ -24,34 +29,60 @@ log = logging.getLogger("api")
 # ---------------------------------------------------------------------------
 
 async def sincronizacion_periodica():
-    """Cada N minutos descarga los partidos de ayer y hoy."""
+    """Al arrancar y después cada N minutos descarga ayer, hoy y los próximos días."""
     while True:
-        await asyncio.sleep(config.SINCRONIZACION_MINUTOS * 60)
         try:
             await asyncio.to_thread(
                 ingesta.lanzar_en_segundo_plano, "automatica",
-                {"dias": "ayer y hoy"}, ingesta.tarea_recientes(),
+                {"dias": f"ayer, hoy y {config.DIAS_PROXIMOS} días siguientes"},
+                ingesta.tarea_recientes(),
             )
         except ingesta.IngestaEnCurso:
             log.info("Sincronización automática omitida: hay otra ingesta en curso")
         except Exception:
             log.exception("Falló la sincronización automática")
+        await asyncio.sleep(config.SINCRONIZACION_MINUTOS * 60)
+
+
+ESPERA_MODELO = 30
+
+
+async def preparar_modelo():
+    """Carga el modelo champion de MLflow y calcula las predicciones.
+
+    En el primer arranque el servicio "entrenamiento" todavía lo está creando: se vuelve a
+    intentar cada 30 s. La API funciona mientras tanto (solo faltan las predicciones).
+    """
+    while True:
+        try:
+            await asyncio.to_thread(predicciones.cargar_modelo)
+            break
+        except SinModelo as error:
+            log.info("%s. Nuevo intento en %s s", error, ESPERA_MODELO)
+        except Exception:
+            log.exception("No se pudo cargar el modelo. Nuevo intento en %s s", ESPERA_MODELO)
+        await asyncio.sleep(ESPERA_MODELO)
+    await asyncio.to_thread(predicciones.actualizar_sin_fallar)
 
 
 @asynccontextmanager
 async def ciclo_de_vida(_: FastAPI):
     pool.open(wait=True, timeout=60)
     ingesta.marcar_interrumpidas()
+    predicciones.asegurar_tabla()
+    # Después de cada ingesta, las predicciones se recalculan con los datos nuevos.
+    ingesta.al_terminar.append(predicciones.actualizar_sin_fallar)
+    tareas = [asyncio.create_task(preparar_modelo())]
     # En el primer arranque se descarga el catálogo de equipos.
     if consultar_uno("SELECT COUNT(*) AS n FROM equipos WHERE es_nba")["n"] == 0:
         ingesta.lanzar_en_segundo_plano("equipos", {"origen": "arranque"},
                                         ingesta.tarea_equipos())
-    tarea = None
     if config.SINCRONIZACION_MINUTOS > 0:
-        tarea = asyncio.create_task(sincronizacion_periodica())
+        tareas.append(asyncio.create_task(sincronizacion_periodica()))
     yield
-    if tarea:
+    for tarea in tareas:
         tarea.cancel()
+    ingesta.al_terminar.clear()
     pool.close()
 
 
@@ -59,9 +90,10 @@ app = FastAPI(
     title="NBA Analytics API",
     description=(
         "Obtiene partidos y equipos de la NBA desde la API pública de ESPN, "
-        "los guarda en PostgreSQL y los expone para el dashboard."
+        "los guarda en PostgreSQL y los expone para el dashboard. Sirve la probabilidad de "
+        "victoria local que estima el modelo en producción (champion de MLflow)."
     ),
-    version="1.0.0",
+    version="2.0.0",
     lifespan=ciclo_de_vida,
 )
 
@@ -200,3 +232,65 @@ def estado_ingesta(ingesta_id: int):
     if not fila:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Ingesta no encontrada")
     return fila
+
+
+# ---------------------------------------------------------------------------
+# Modelo en producción y predicciones
+# ---------------------------------------------------------------------------
+
+@cache
+def _nombre_modelo() -> str:
+    return datos.cargar_parametros()["entrenamiento"]["modelo_registrado"]
+
+
+def _version(version: int | None) -> int:
+    """Versión pedida; si no se indica, la del modelo cargado o la última con predicciones."""
+    if version is None:
+        modelo = predicciones.modelo_actual()
+        version = modelo.version if modelo else consultas.version_con_predicciones(_nombre_modelo())
+    if version is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND,
+                            "Todavía no hay predicciones: el modelo aún no se carga.")
+    return version
+
+
+@app.get("/modelo", tags=["Modelo"],
+         summary="Modelo en producción (champion de MLflow), sus métricas y su estado")
+def ver_modelo():
+    return predicciones.estado()
+
+
+@app.post("/modelo/recargar", tags=["Modelo"],
+          summary="Descarga de nuevo el champion de MLflow y recalcula las predicciones")
+def recargar_modelo():
+    try:
+        predicciones.cargar_modelo()
+        predicciones.actualizar()
+    except SinModelo as error:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error))
+    return predicciones.estado()
+
+
+@app.get("/predicciones", tags=["Modelo"],
+         summary="Probabilidad de victoria local: próximos partidos o terminados con su resultado")
+def listar_predicciones(
+    cuales: Literal["proximas", "terminadas", "todas"] = "proximas",
+    version: int | None = Query(None, description="Versión del modelo; por omisión, la cargada"),
+    equipo_id: int | None = None,
+    desde: date | None = None,
+    hasta: date | None = None,
+    limite: int = Query(50, ge=1, le=2000),
+):
+    return consultas.predicciones(_nombre_modelo(), _version(version), cuales, equipo_id,
+                                  desde, hasta, limite)
+
+
+@app.get("/predicciones/rendimiento", tags=["Modelo"],
+         summary="Acierto, log loss y Brier de las predicciones de partidos ya terminados")
+def rendimiento_predicciones(
+    temporada: int | None = Query(None, description="Año en que termina: 2027 = 2026-27"),
+    version: int | None = None,
+):
+    version = _version(version)
+    return {"modelo": _nombre_modelo(), "version": version, "temporada": temporada,
+            "por_origen": consultas.rendimiento_predicciones(_nombre_modelo(), version, temporada)}

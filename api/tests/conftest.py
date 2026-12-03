@@ -1,10 +1,11 @@
-"""Datos de prueba compartidos: partidos sintéticos y la copia fija real (si está montada)."""
+"""Datos de prueba compartidos: partidos sintéticos, la copia fija real (si está montada), el
+modelo entrenado con ella y un MLflow temporal en una carpeta."""
 from pathlib import Path
 
 import pandas as pd
 import pytest
 
-from app.ml import datos
+from app.ml import datos, entrenamiento, preparacion
 
 COLUMNAS_STATS = ["partido_id", "equipo_id", *datos.ESTADISTICAS]
 
@@ -21,6 +22,30 @@ def snapshot(parametros):
     if not (directorio / "SHA256SUMS").exists():
         pytest.skip(f"No hay copia fija en {directorio}")
     return datos.cargar_snapshot(directorio)
+
+
+@pytest.fixture(scope="session")
+def prep(snapshot, parametros):
+    """Características de la copia fija (pipeline completo de la etapa 2)."""
+    tabla, manifiesto = snapshot
+    return preparacion.preparar(tabla, parametros, manifiesto["version"])
+
+
+@pytest.fixture(scope="session")
+def resultado(prep, parametros):
+    """Entrenamiento completo con la copia fija (etapa 3)."""
+    return entrenamiento.entrenar(prep.caracteristicas, parametros)
+
+
+@pytest.fixture
+def mlflow_local(tmp_path, monkeypatch):
+    """MLflow en una carpeta temporal, sin servidor ni red."""
+    import mlflow
+    monkeypatch.setenv("MLFLOW_ALLOW_FILE_STORE", "true")
+    anterior = mlflow.get_tracking_uri()
+    mlflow.set_tracking_uri((tmp_path / "mlruns").as_uri())
+    yield mlflow
+    mlflow.set_tracking_uri(anterior)
 
 
 def hacer_tabla(partidos: list[dict]) -> pd.DataFrame:

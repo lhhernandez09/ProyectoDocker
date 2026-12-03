@@ -7,20 +7,8 @@ import pandas as pd
 import pytest
 
 from app.ml import entrenamiento as ent
-from app.ml import preparacion
 
 CALIBRACION = {"intervalos": 10, "min_partidos": 50}
-
-
-@pytest.fixture(scope="session")
-def prep(snapshot, parametros):
-    tabla, manifiesto = snapshot
-    return preparacion.preparar(tabla, parametros, manifiesto["version"])
-
-
-@pytest.fixture(scope="session")
-def resultado(prep, parametros):
-    return ent.entrenar(prep.caracteristicas, parametros)
 
 
 def _invertir_resultados(caracteristicas: pd.DataFrame, conjunto: str) -> pd.DataFrame:
@@ -102,16 +90,7 @@ def test_calidad_con_la_copia_fija(resultado):
     assert resultado.metricas_prueba["log_loss"] <= resultado.referencia_prueba["log_loss"]
 
 
-# --- Registro en MLflow (en una carpeta temporal, sin servidor) -----------------------------
-
-@pytest.fixture
-def mlflow_local(tmp_path, monkeypatch):
-    import mlflow
-    monkeypatch.setenv("MLFLOW_ALLOW_FILE_STORE", "true")
-    anterior = mlflow.get_tracking_uri()
-    mlflow.set_tracking_uri((tmp_path / "mlruns").as_uri())
-    yield mlflow
-    mlflow.set_tracking_uri(anterior)
+# --- Registro en MLflow (en una carpeta temporal, sin servidor: fixture mlflow_local) ---------
 
 
 def test_registro_y_promocion(mlflow_local, resultado, prep, parametros):

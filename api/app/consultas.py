@@ -168,3 +168,78 @@ def ingestas(limite: int) -> list[dict]:
 
 def ingesta(ingesta_id: int) -> dict | None:
     return consultar_uno("SELECT * FROM ingestas WHERE ingesta_id = %s", (ingesta_id,))
+
+
+# ---------------------------------------------------------------------------
+# Predicciones del modelo
+# ---------------------------------------------------------------------------
+
+def version_con_predicciones(nombre: str) -> int | None:
+    fila = consultar_uno("SELECT MAX(modelo_version) AS v FROM predicciones WHERE modelo_nombre = %s",
+                         (nombre,))
+    return fila["v"] if fila else None
+
+
+def predicciones(nombre: str, version: int, cuales: str, equipo_id: int | None,
+                 desde: date | None, hasta: date | None, limite: int) -> list[dict]:
+    """cuales: 'proximas' (aún no empiezan), 'terminadas' (con resultado) o 'todas'."""
+    return consultar(
+        """SELECT pr.partido_id, p.temporada, p.tipo_temporada, t.nombre AS tipo_nombre,
+                  p.fecha, p.inicio, p.estado, p.completado, p.nota,
+                  p.equipo_local_id, l.abreviatura AS local, l.nombre AS local_nombre,
+                  l.logo_url AS local_logo, l.color_primario AS local_color,
+                  p.equipo_visitante_id, v.abreviatura AS visitante, v.nombre AS visitante_nombre,
+                  v.logo_url AS visitante_logo, v.color_primario AS visitante_color,
+                  p.puntos_local, p.puntos_visitante,
+                  pr.prob_local, 1 - pr.prob_local AS prob_visitante,
+                  pr.origen, pr.modelo_nombre, pr.modelo_version, pr.creada_en, pr.actualizada_en,
+                  CASE WHEN p.completado THEN p.puntos_local > p.puntos_visitante END AS gano_local,
+                  CASE WHEN p.completado
+                       THEN (pr.prob_local >= 0.5) = (p.puntos_local > p.puntos_visitante) END
+                       AS acierto
+           FROM predicciones pr
+           JOIN partidos p        ON p.partido_id = pr.partido_id
+           JOIN equipos l         ON l.equipo_id = p.equipo_local_id
+           JOIN equipos v         ON v.equipo_id = p.equipo_visitante_id
+           JOIN tipos_temporada t ON t.tipo_id = p.tipo_temporada
+           WHERE pr.modelo_nombre = %(nombre)s AND pr.modelo_version = %(version)s
+             AND (%(cuales)s = 'todas'
+                  OR (%(cuales)s = 'proximas' AND NOT p.completado AND p.inicio > now())
+                  OR (%(cuales)s = 'terminadas' AND p.completado))
+             AND (%(equipo)s::int IS NULL
+                  OR %(equipo)s IN (p.equipo_local_id, p.equipo_visitante_id))
+             AND (%(desde)s::date IS NULL OR p.fecha >= %(desde)s)
+             AND (%(hasta)s::date IS NULL OR p.fecha <= %(hasta)s)
+           ORDER BY CASE WHEN %(cuales)s = 'proximas' THEN p.inicio END ASC,
+                    p.inicio DESC, pr.partido_id
+           LIMIT %(limite)s""",
+        {"nombre": nombre, "version": version, "cuales": cuales, "equipo": equipo_id,
+         "desde": desde, "hasta": hasta, "limite": limite},
+    )
+
+
+def rendimiento_predicciones(nombre: str, version: int, temporada: int | None) -> list[dict]:
+    """Métricas de las predicciones de partidos ya terminados, por origen y en total."""
+    return consultar(
+        """WITH base AS (
+               SELECT pr.origen,
+                      GREATEST(LEAST(pr.prob_local, 1 - 1e-6), 1e-6) AS p,
+                      (p.puntos_local > p.puntos_visitante)::int AS y
+               FROM predicciones pr
+               JOIN partidos p ON p.partido_id = pr.partido_id
+               WHERE pr.modelo_nombre = %(nombre)s AND pr.modelo_version = %(version)s
+                 AND p.completado
+                 AND (%(temporada)s::int IS NULL OR p.temporada = %(temporada)s)
+           )
+           SELECT COALESCE(origen, 'total') AS origen,
+                  COUNT(*) AS partidos,
+                  AVG(((p >= 0.5)::int = y)::int) AS accuracy,
+                  AVG(-(y * ln(p) + (1 - y) * ln(1 - p))) AS log_loss,
+                  AVG(power(p - y, 2)) AS brier,
+                  AVG(p) AS prob_local_media,
+                  AVG(y) AS victorias_local
+           FROM base
+           GROUP BY ROLLUP (origen)
+           ORDER BY origen NULLS LAST""",
+        {"nombre": nombre, "version": version, "temporada": temporada},
+    )
