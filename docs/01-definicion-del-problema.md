@@ -72,7 +72,7 @@ de los partidos se deciden por 5 puntos o menos), así que se espera un acierto 
 | Copia fija | `data/snapshot`, versión 2026-12-01, con huellas SHA-256 y manifiesto |
 | Cobertura | Temporadas 2018-19 a 2026-27 (esta última, en curso, hasta la fecha de corte) |
 | Población del modelo | 10,542 partidos completados entre equipos NBA (regular, Play-In y playoffs) |
-| Calidad | Sin duplicados ni empates; el marcador coincide con la suma de cuartos en todos los partidos. Hay 86 partidos con el box score vacío (la mayoría de 2019-20 y 2020-21) y hay un equipo con dos partidos en la misma fecha; ambos casos se tratan en la etapa de validación |
+| Calidad | Sin duplicados ni empates; el marcador coincide con la suma de cuartos en todos los partidos. Solo 6 partidos de la población (el Play-In de 2020-21) no tienen box score, y hay un equipo con dos partidos en la misma fecha; ambos casos se tratan en la etapa de validación |
 
 ### División temporal
 
