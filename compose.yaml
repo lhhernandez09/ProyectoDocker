@@ -65,5 +65,17 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Análisis exploratorio (opcional). Solo arranca con el perfil "eda":
+  #   docker compose --profile eda up notebook
+  notebook:
+    build: ./notebooks
+    image: nba-notebook:local
+    profiles: ["eda"]
+    volumes:
+      - ./notebooks:/trabajo/notebooks
+      - ./data:/trabajo/data:ro
+    ports:
+      - "127.0.0.1:8888:8888"
+
 volumes:
   pg_data:
