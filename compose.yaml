@@ -40,6 +40,9 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
       SINCRONIZACION_MINUTOS: ${SINCRONIZACION_MINUTOS:-60}
       ESPN_URL_BASE: ${ESPN_URL_BASE:-https://site.web.api.espn.com/apis}
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      # Los enlaces que imprime MLflow usan http://mlflow:5000; los scripts muestran los de localhost.
+      MLFLOW_SUPPRESS_PRINTING_URL_TO_STDOUT: "true"
     volumes:
       # Copia fija de los datos: fuente del entrenamiento (ver api/params.yaml)
       - ./data/snapshot:/datos/snapshot:ro
@@ -48,12 +51,30 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      mlflow:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8000/salud"]
       interval: 10s
       timeout: 5s
       retries: 12
       start_period: 15s
+    restart: unless-stopped
+
+  # Contenedor MLflow: experimentos, métricas, artefactos y registro de modelos
+  mlflow:
+    build: ./mlflow
+    image: nba-mlflow:local
+    volumes:
+      - mlflow_datos:/mlflow
+    ports:
+      - "127.0.0.1:5001:5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
     restart: unless-stopped
 
   # Contenedor Python-Dash: dashboard que consulta la API
@@ -96,3 +117,4 @@ services:
 
 volumes:
   pg_data:
+  mlflow_datos:
