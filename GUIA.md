@@ -16,7 +16,7 @@ de lo que pide el entregable: problemática, API, arquitectura, base de datos y 
 | **Obtención** | Contenedor `api`: **FastAPI sobre Ubuntu 24.04** con un proceso ETL y scripts de carga |
 | **Almacenamiento** | Contenedor `db`: **PostgreSQL 17** (8 tablas + 2 vistas analíticas) |
 | **Visualización** | Contenedor `dash`: **Python + Dash + Plotly**, servido con Gunicorn |
-| **Modelo** | Probabilidad de victoria local (regresión logística) entrenada en la imagen de `api` y registrada en el contenedor `mlflow` (**MLflow 3**) |
+| **Modelo** | Probabilidad de victoria local (regresión logística) entrenada en la imagen de `api`, registrada en el contenedor `mlflow` (**MLflow 3**) y servida por la API al dashboard |
 | **Orquestación** | Docker Compose (`compose.yaml`), red interna y healthchecks |
 | **Datos** | Copia fija versionada en `data/snapshot` (temporadas 2018-19 a 2026-27 hasta el corte), con huellas SHA-256. Se carga sola al crear la base |
 
@@ -27,7 +27,7 @@ de lo que pide el entregable: problemática, API, arquitectura, base de datos y 
 | 1. Obtención de datos vía API (contenedor API-Ubuntu) | `api/` usa la imagen `ubuntu:24.04`. `app/espn.py` consume ESPN e `app/ingesta.py` hace el ETL. Se lanza desde el dashboard, desde Swagger, con un script o en automático cada 60 min. |
 | 2. Almacenamiento en un DBMS (contenedor BD) | `db` usa PostgreSQL 17. El esquema se crea solo al primer arranque desde `db/init/`. |
 | 3. Visualización (contenedor Python-Dash) | `dash/app.py`: 5 indicadores, 4 gráficas interactivas, clasificación por conferencia y tabla de partidos. |
-| 4. Contenerización (≥ 2 contenedores) | 4 contenedores: `db`, `api`, `dash` y `mlflow` (más `notebook` y `pruebas`, opcionales). |
+| 4. Contenerización (≥ 2 contenedores) | 4 contenedores: `db`, `api`, `dash` y `mlflow`; `entrenamiento` corre una vez en el primer arranque (más `notebook` y `pruebas`, opcionales). |
 | 5. Integración de punta a punta | ESPN → `api` → `db` → `api` → `dash`. Los contenedores se comunican por nombre de servicio (`db:5432`, `api:8000`) dentro de la red de Compose. |
 
 ---
@@ -109,12 +109,14 @@ flowchart LR
         DB[("<b>db</b><br/>PostgreSQL 17 · :5432<br/>volumen pg_data")]
         DASH["<b>dash</b><br/>Dash + Plotly + Gunicorn<br/>python:3.12-slim · :8050"]
         MLF[("<b>mlflow</b><br/>MLflow 3 · :5000<br/>volumen mlflow_datos")]
+        ENT["<b>entrenamiento</b><br/>imagen de api · una vez"]
     end
     ESPN -- "HTTPS / JSON" --> API
     API -- "SQL (psycopg 3)" --> DB
     DASH -- "HTTP REST (JSON)" --> API
     U -- "localhost:8050" --> DASH
-    API -- "entrenamiento: corridas y modelo" --> MLF
+    ENT -- "registra el modelo champion" --> MLF
+    MLF -- "descarga el champion" --> API
     U -. "Swagger: localhost:8000/docs" .-> API
     U -. "localhost:5001" .-> MLF
 ```
@@ -125,6 +127,7 @@ flowchart LR
 | `api` | `nba-api:local` (construida desde `ubuntu:24.04`) | 1) Consume la API de ESPN y ejecuta el ETL. 2) Expone una API REST con los datos almacenados. 3) Sincroniza automáticamente ayer y hoy cada 60 min. | `127.0.0.1:8000` |
 | `dash` | `nba-dash:local` (construida desde `python:3.12-slim`) | Dashboard interactivo. **No se conecta a la base**: todo lo pide a la API. También puede lanzar ingestas. | `127.0.0.1:8050` |
 | `mlflow` | `nba-mlflow:local` (construida desde `python:3.12-slim`) | Experimentos (parámetros, métricas, artefactos) y registro de modelos con el alias `champion`. Solo acepta los encabezados `Host` de `mlflow:5000` y `localhost`. | `127.0.0.1:5001` |
+| `entrenamiento` | `nba-api:local` (la misma de `api`) | Si MLflow no tiene `champion`, entrena con la copia fija, registra el modelo y termina. En los siguientes arranques sale de inmediato. | (ninguno) |
 
 ### Decisiones de arquitectura
 
@@ -168,7 +171,7 @@ Propiedades importantes para la demo:
 | Dashboard | Botones *Obtener partidos* (rango de fechas), *Cargar temporada* y *Actualizar equipos* |
 | Swagger | `POST /ingestas/partidos`, `POST /ingestas/temporada`, `POST /ingestas/equipos` en http://localhost:8000/docs |
 | Script | `docker compose exec api python -m scripts.cargar_datos temporada 2026` |
-| Automática | Cada `SINCRONIZACION_MINUTOS` (60 por defecto) descarga ayer y hoy. Al primer arranque carga los equipos. |
+| Automática | Al arrancar y cada `SINCRONIZACION_MINUTOS` (60 por defecto) descarga ayer, hoy y los próximos `DIAS_PROXIMOS` días (7). Si la base no tiene equipos, también los carga. |
 
 ---
 
@@ -311,6 +314,10 @@ Documentación interactiva en **http://localhost:8000/docs**, donde se pueden pr
 | POST | `/ingestas/partidos` | Descarga un rango de fechas. Cuerpo: `{"desde": "2026-01-01", "hasta": "2026-01-07"}` |
 | POST | `/ingestas/temporada` | Descarga una temporada. Cuerpo: `{"temporada": 2026}` |
 | GET | `/ingestas`, `/ingestas/{id}` | Historial y estado de las ingestas |
+| GET | `/modelo` | Modelo en producción (`champion` de MLflow), métricas y estado |
+| POST | `/modelo/recargar` | Vuelve a descargar el `champion` y recalcula las predicciones |
+| GET | `/predicciones` | Probabilidad de victoria local: `cuales=proximas`, `terminadas` o `todas` |
+| GET | `/predicciones/rendimiento` | Acierto, log loss y Brier de las predicciones de partidos terminados |
 
 Los `POST` responden `202 Accepted` de inmediato (la descarga corre en segundo plano), `409` si ya
 hay otra ingesta en curso y `422` si los parámetros no son válidos (por ejemplo, `hasta` < `desde`).
@@ -322,15 +329,17 @@ hay otra ingesta en curso y `422` si los parámetros no son válidos (por ejempl
 http://localhost:8050
 
 1. **Obtención de datos.** Botones para lanzar el ETL y barra de progreso en vivo mientras corre una carga.
-2. **Filtros** (fijos al hacer scroll): temporada, fase y equipo. Todas las gráficas responden a ellos.
-3. **Indicadores:** partidos jugados, puntos por equipo y partido, mejor récord, partido con más
+2. **Predicciones del modelo.** Versión en producción, acierto esperado y real, próximos partidos
+   con la probabilidad de cada equipo y últimos partidos pronosticados con su resultado.
+3. **Filtros** (fijos al hacer scroll): temporada, fase y equipo. Todas las gráficas responden a ellos.
+4. **Indicadores:** partidos jugados, puntos por equipo y partido, mejor récord, partido con más
    puntos y última actualización.
-4. **Ofensiva vs. defensiva** (dispersión): cada equipo según los puntos que anota y los que permite.
+5. **Ofensiva vs. defensiva** (dispersión): cada equipo según los puntos que anota y los que permite.
    El eje vertical está invertido, así que arriba a la derecha quedan los equipos que anotan más y
    permiten menos. El equipo seleccionado aparece con un anillo.
-5. **Diferencial de puntos** (barras divergentes): azul positivo, rojo negativo.
-6. **Clasificación** por conferencia, con logos. Marca playoffs directos (1-6) y Play-In (7-10).
-7. **Vista de equipo:** récord total, de local y de visita; puntos por partido con media móvil de 10
+6. **Diferencial de puntos** (barras divergentes): azul positivo, rojo negativo.
+7. **Clasificación** por conferencia, con logos. Marca playoffs directos (1-6) y Play-In (7-10).
+8. **Vista de equipo:** récord total, de local y de visita; puntos por partido con media móvil de 10
    juegos; puntos por cuarto frente al promedio de la liga; últimos 10 partidos.
 
 Cuando termina una ingesta, el dashboard se recarga solo con los datos nuevos.
@@ -351,6 +360,7 @@ ProyectoDocker/
 │   ├── 01-definicion-del-problema.md
 │   ├── 02-validacion-y-caracteristicas.md
 │   ├── 03-entrenamiento-y-evaluacion.md
+│   ├── 04-despliegue.md
 │   └── img/                  # Gráficas citadas en los documentos
 ├── notebooks/                # Contenedor opcional de análisis exploratorio (JupyterLab)
 │   ├── Dockerfile
@@ -377,19 +387,21 @@ ProyectoDocker/
 │   │   ├── consultas.py      # SQL de lectura para los endpoints
 │   │   ├── db.py             # Pool de conexiones a PostgreSQL
 │   │   ├── config.py         # Variables de entorno
+│   │   ├── predicciones.py   # Modelo en producción: qué se predice, bitácora en PostgreSQL
 │   │   └── ml/
 │   │       ├── datos.py            # Copia fija o base -> tabla canónica
 │   │       ├── validacion.py       # Esquemas de Pandera (errores y advertencias)
 │   │       ├── caracteristicas.py  # Características sin fuga de información (Elo, promedios, descanso)
 │   │       ├── preparacion.py      # Pipeline completo y división temporal
 │   │       ├── entrenamiento.py    # Candidatos, selección con validación, evaluación en prueba
-│   │       └── registro.py         # Registro en MLflow y promoción a champion
+│   │       ├── registro.py         # Registro en MLflow y promoción a champion
+│   │       └── servicio.py         # Descarga el champion de MLflow y predice
 │   ├── scripts/
 │   │   ├── cargar_datos.py   # Carga desde la terminal (mismo ETL)
 │   │   ├── snapshot.py       # Exporta y verifica la copia fija de los datos
 │   │   ├── preparar_datos.py # Reporte de validación y paridad copia fija vs base
 │   │   └── entrenar.py       # Entrena, evalúa y registra el modelo en MLflow
-│   └── tests/                # Pruebas automáticas (pytest): validación, sin fuga, entrenamiento
+│   └── tests/                # Pruebas automáticas (pytest): validación, sin fuga, entrenamiento, servicio
 └── dash/                     # Contenedor Python-Dash
     ├── Dockerfile            # FROM python:3.12-slim + Gunicorn
     ├── requirements.txt
@@ -423,7 +435,9 @@ docker compose ps
 
 6. Abre http://localhost:8050. En el primer arranque la base ya trae la copia fija de
    `data/snapshot` (temporadas 2018-19 a 2026-27 hasta la fecha de corte), así que no hace falta
-   cargar nada. La sincronización automática agrega los partidos nuevos cada hora.
+   cargar nada. El servicio `entrenamiento` crea el modelo y, alrededor de un minuto después, la
+   sección *Predicciones del modelo* muestra los próximos partidos. La sincronización automática
+   agrega los partidos nuevos al arrancar y cada hora.
 
 > **Consejo para la clase:** durante la demo usa el botón de **rango de fechas** (7 días tardan
 > ~3 s) para mostrar el flujo en vivo desde ESPN.
@@ -518,7 +532,6 @@ empezar desde cero, por ejemplo después de modificar los archivos de `db/init/`
 ## 14. Limitaciones y siguientes pasos (v2)
 
 - **Jugadores:** líderes por partido y estadísticas individuales (ESPN también las expone).
-- **Modelo predictivo:** probabilidad de victoria según diferencial, localía y racha.
 - **Pruebas automatizadas** del ETL con respuestas de ESPN guardadas como *fixtures*.
 - **Modo oscuro** y exportación de gráficas o tablas.
 - **Migraciones** (Alembic) en lugar de scripts de inicialización, para evolucionar el esquema sin borrar datos.

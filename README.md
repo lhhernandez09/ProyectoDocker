@@ -1,12 +1,14 @@
 # NBA Analytics: Docker + FastAPI + PostgreSQL + Dash
 
 Prototipo que **obtiene** partidos de la NBA desde la API pública de ESPN, los **almacena** en
-PostgreSQL, los **visualiza** en un dashboard de Dash y entrena un modelo que estima la
-probabilidad de que gane el equipo local, registrado en MLflow. Corre en 4 contenedores Docker.
+PostgreSQL, los **visualiza** en un dashboard de Dash y **predice** la probabilidad de que gane el
+equipo local con un modelo registrado en MLflow. Corre en 4 contenedores Docker, más uno que
+entrena el modelo en el primer arranque.
 
 ```
 API de ESPN ──► api (FastAPI · Ubuntu) ──► db (PostgreSQL) ◄── api ◄── dash (Python-Dash) ◄── navegador
-                 └── entrenamiento ──► mlflow (experimentos y registro de modelos)
+                    ▲ modelo champion
+entrenamiento ──► mlflow (experimentos y registro de modelos)
 ```
 
 ## Arranque rápido
@@ -33,9 +35,10 @@ docker compose ps
 | PostgreSQL (pgAdmin/DBeaver, opcional) | `127.0.0.1:5433`, base `nba`, usuario `nba_user` |
 
 En el primer arranque la base se llena sola con la **copia fija** de `data/snapshot` (temporadas
-2018-19 a 2026-27 hasta la fecha de corte), sin depender de ESPN. Después, la API sincroniza cada
-hora los partidos de ayer y hoy. Para traer otros días o temporadas, usa los botones del dashboard
-o el script:
+2018-19 a 2026-27 hasta la fecha de corte), sin depender de ESPN, y el servicio `entrenamiento`
+entrena y registra el modelo. Alrededor de un minuto después, el dashboard muestra las
+predicciones. La API sincroniza al arrancar y cada hora los partidos de ayer, hoy y los próximos
+7 días. Para traer otros días o temporadas, usa los botones del dashboard o el script:
 
 ```bash
 docker compose exec api python -m scripts.cargar_datos partidos --desde 2026-12-01 --hasta 2026-12-07
@@ -131,6 +134,24 @@ docker compose exec -e GIT_COMMIT="$(git rev-parse --short HEAD)" api python -m 
 ```
 
 Los resultados quedan en http://localhost:5001 (volumen `mlflow_datos`).
+
+## Predicciones del modelo en producción
+
+La API carga de MLflow el modelo con el alias `champion` y predice el próximo partido de cada
+equipo con las características calculadas desde la base. Las predicciones se recalculan después
+de cada ingesta, se guardan en la tabla `predicciones` y se muestran en el dashboard (sección
+*Predicciones del modelo*). Detalle en [`docs/04-despliegue.md`](docs/04-despliegue.md).
+
+| Endpoint | Qué devuelve |
+|---|---|
+| `GET /modelo` | Versión en producción, métricas de prueba y estado |
+| `GET /predicciones?cuales=proximas` | Próximos partidos con su probabilidad (`terminadas`: con resultado y acierto) |
+| `GET /predicciones/rendimiento?temporada=2027` | Acierto y log loss de los partidos ya jugados |
+| `POST /modelo/recargar` | Vuelve a cargar el `champion` después de promover otra versión |
+
+```bash
+curl -s "http://localhost:8000/predicciones?cuales=proximas"
+```
 
 ## Detener
 
