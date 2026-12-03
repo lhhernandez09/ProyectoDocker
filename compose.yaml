@@ -28,7 +28,9 @@ services:
 
   # Contenedor API-Ubuntu: FastAPI + ETL que consume la API de ESPN
   api:
-    build: ./api
+    build:
+      context: ./api
+      target: produccion
     image: nba-api:local
     environment:
       DB_HOST: db
@@ -38,6 +40,9 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
       SINCRONIZACION_MINUTOS: ${SINCRONIZACION_MINUTOS:-60}
       ESPN_URL_BASE: ${ESPN_URL_BASE:-https://site.web.api.espn.com/apis}
+    volumes:
+      # Copia fija de los datos: fuente del entrenamiento (ver api/params.yaml)
+      - ./data/snapshot:/datos/snapshot:ro
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
@@ -76,6 +81,18 @@ services:
       - ./data:/trabajo/data:ro
     ports:
       - "127.0.0.1:8888:8888"
+
+  # Pruebas automáticas (validación de datos, características sin fuga). Solo con el perfil "test":
+  #   docker compose --profile test run --rm pruebas
+  pruebas:
+    build:
+      context: ./api
+      target: pruebas
+    image: nba-api-pruebas:local
+    profiles: ["test"]
+    network_mode: none
+    volumes:
+      - ./data/snapshot:/datos/snapshot:ro
 
 volumes:
   pg_data:

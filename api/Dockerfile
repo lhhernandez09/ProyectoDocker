@@ -1,5 +1,8 @@
-# Contenedor API-Ubuntu: FastAPI + scripts de obtención de datos
-FROM ubuntu:24.04
+# Contenedor API-Ubuntu: FastAPI + obtención de datos + preparación de datos para el modelo.
+# Etapas:
+#   produccion  imagen que corre la API (la que usa compose por defecto)
+#   pruebas     produccion + pytest y las pruebas automáticas
+FROM ubuntu:24.04 AS produccion
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -18,6 +21,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+COPY params.yaml .
 COPY app ./app
 COPY scripts ./scripts
 
@@ -25,3 +29,12 @@ COPY scripts ./scripts
 USER ubuntu
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+
+FROM produccion AS pruebas
+USER root
+COPY requirements-dev.txt .
+RUN pip install --no-cache-dir -r requirements-dev.txt
+COPY tests ./tests
+USER ubuntu
+CMD ["pytest", "-q", "-p", "no:cacheprovider", "tests"]

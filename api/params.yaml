@@ -1,0 +1,37 @@
+# Parámetros del pipeline de datos y del modelo.
+# Todo lo que cambia un resultado vive aquí, versionado en Git; el entrenamiento los registra en
+# MLflow junto con la versión de la copia fija de datos.
+
+semilla: 42
+
+datos:
+  # Copia fija de los datos (montada desde data/snapshot, ver compose.yaml).
+  snapshot: /datos/snapshot
+  # Población del modelo: 2 = temporada regular, 3 = playoffs, 5 = Play-In (sin pretemporada).
+  tipos_temporada: [2, 3, 5]
+  # Burbuja de Orlando: sede única y sin público. ESPN no la marca como sede neutral.
+  burbuja:
+    desde: "2020-07-30"
+    hasta: "2020-10-11"
+
+division:
+  # Temporada = año en que termina (2026 = 2025-26). División temporal, nunca aleatoria.
+  entrenamiento: [2019, 2024]
+  validacion: [2025, 2025]
+  prueba: [2026, 2026]
+
+caracteristicas:
+  # Partidos previos de la misma temporada que se promedian (diferencial, tiro, rebotes, asistencias).
+  ventana: 10
+  # Días de descanso a partir de los cuales se considera descanso completo (tope).
+  descanso_max: 7
+  elo:
+    inicial: 1500
+    # Cuánto se mueve el rating después de cada partido.
+    k: 20
+    # Ventaja de localía en puntos Elo. 40 equivale a ~55.7% de victorias locales entre equipos
+    # parejos, la tasa observada en el EDA. Se ajusta en la etapa de entrenamiento.
+    ventaja_local: 40
+    # Al empezar cada temporada el rating regresa una fracción hacia la media.
+    regresion_temporada: 0.25
+    media: 1505

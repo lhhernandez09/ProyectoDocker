@@ -19,8 +19,6 @@ Ejemplos (desde la carpeta del proyecto):
 import argparse
 import csv
 import gzip
-import hashlib
-import io
 import json
 import sys
 from datetime import date
@@ -29,6 +27,7 @@ from pathlib import Path
 import psycopg
 
 from app import config
+from app.ml.datos import sha256
 
 FUENTE = "ESPN, API pública no oficial (site.web.api.espn.com)"
 
@@ -51,14 +50,6 @@ TABLAS = [
         WHERE p.fecha <= %(corte)s
         ORDER BY t.partido_id, t.equipo_id, t.periodo"""),
 ]
-
-
-def sha256(ruta: Path) -> str:
-    huella = hashlib.sha256()
-    with ruta.open("rb") as archivo:
-        for bloque in iter(lambda: archivo.read(1 << 20), b""):
-            huella.update(bloque)
-    return huella.hexdigest()
 
 
 def conectar() -> psycopg.Connection:
