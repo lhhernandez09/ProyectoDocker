@@ -153,6 +153,18 @@ main { display: flex; flex-direction: column; gap: 16px; }
 .leyenda-tabla .marca:first-child { margin-left: 0; }
 .marca.playoff { background: var(--azul); }
 .marca.playin { background: var(--base); }
+.marca.local { background: var(--azul); }
+.marca.visita { background: #eb6834; }
+
+/* Predicciones: barra de probabilidad visitante | local */
+.celda-barra { width: 45%; min-width: 160px; }
+.prob-barra { display: flex; height: 20px; border-radius: 4px; overflow: hidden; font-size: 11px; font-weight: 600; }
+.prob-barra > div { display: flex; align-items: center; padding: 0 6px; color: #fff; white-space: nowrap; overflow: hidden; }
+.prob-visita { background: #eb6834; justify-content: flex-start; }
+.prob-local { background: var(--azul); justify-content: flex-end; }
+.partido { display: inline-flex; align-items: center; gap: 8px; }
+.marcador { font-variant-numeric: tabular-nums; color: var(--tinta-2); }
+.nota-modelo { margin: 6px 0 0; font-size: 12px; color: var(--tenue); }
 
 /* Chips de estado: siempre icono o letra + texto, nunca solo color */
 .chip {

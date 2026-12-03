@@ -2,7 +2,8 @@
 
 Consulta la API FastAPI (no se conecta directamente a PostgreSQL) y muestra la
 información almacenada mediante gráficas interactivas. Desde aquí también se
-puede lanzar la obtención de datos desde la API de ESPN.
+puede lanzar la obtención de datos desde la API de ESPN y ver las predicciones
+del modelo en producción.
 """
 import logging
 import os
@@ -187,6 +188,22 @@ def construir_layout():
                 html.Div(id="progreso-ingesta"),
             ], subtitulo=" "),
 
+            tarjeta("Predicciones del modelo", [
+                html.Div(id="kpis-modelo", className="kpis"),
+                html.Div([
+                    html.Div([html.H4("Próximos partidos"), html.Div(id="tabla-proximos")]),
+                    html.Div([html.H4("Últimos partidos pronosticados"),
+                              html.Div(id="tabla-pronosticados")]),
+                ], className="rejilla-2 tablas"),
+                html.P([html.Span(className="marca visita"), "Visitante",
+                        html.Span(className="marca local"), "Local",
+                        html.Span(" · Solo se predice el próximo partido de cada equipo; la "
+                                  "predicción se congela cuando empieza el partido.")],
+                       className="leyenda-tabla"),
+                html.P(id="nota-modelo", className="nota-modelo"),
+            ], subtitulo="Probabilidad de que gane cada equipo, calculada antes del partido por "
+                         "el modelo en producción (registrado en MLflow)."),
+
             html.Div([
                 html.Div([html.Label("Temporada", htmlFor="filtro-temporada"),
                           dcc.Dropdown(id="filtro-temporada", clearable=False,
@@ -236,6 +253,7 @@ def construir_layout():
         dcc.Store(id="datos-equipos"),
         dcc.Store(id="version-datos"),
         dcc.Interval(id="reloj-ingesta", interval=3_000),
+        dcc.Interval(id="reloj-predicciones", interval=60_000),
     ], className="pagina")
 
 
@@ -678,6 +696,110 @@ def actualizar_equipo(temporada, tipo, equipo_id, _, equipos):
     return (encabezado, figura_tendencia(tendencia),
             figura_cuartos(cuartos, equipo["abreviatura"]),
             tabla_partidos(partidos, equipo_id))
+
+
+# ---------------------------------------------------------------------------
+# Predicciones del modelo
+# ---------------------------------------------------------------------------
+
+def porcentaje(valor: float, decimales: int = 1) -> str:
+    return f"{valor * 100:.{decimales}f}%"
+
+
+def equipo_corto(abreviatura: str, url: str | None):
+    return html.Span([logo(url), abreviatura], className="equipo")
+
+
+def barra_probabilidad(p: dict):
+    local, visita = p["prob_local"], p["prob_visitante"]
+    return html.Div([
+        html.Div(porcentaje(visita, 0), className="prob-visita",
+                 style={"width": f"{visita * 100:.1f}%"}),
+        html.Div(porcentaje(local, 0), className="prob-local",
+                 style={"width": f"{local * 100:.1f}%"}),
+    ], className="prob-barra", role="img",
+        **{"aria-label": f"{p['visitante']} {porcentaje(visita)}, {p['local']} {porcentaje(local)}"})
+
+
+def tabla_proximos(filas: list[dict]):
+    if not filas:
+        return aviso("No hay partidos próximos con predicción. Se agregan con cada "
+                     "sincronización (ayer, hoy y los próximos días).")
+    cuerpo = [html.Tr([
+        html.Td(fecha_hora(p["inicio"]), className="secundario"),
+        html.Td(equipo_corto(p["visitante"], p["visitante_logo"])),
+        html.Td(barra_probabilidad(p), className="celda-barra"),
+        html.Td(equipo_corto(p["local"], p["local_logo"])),
+    ]) for p in filas]
+    encabezado = html.Thead(html.Tr([html.Th(t) for t in ("Inicio", "Visitante",
+                                                           "Probabilidad de ganar", "Local")]))
+    return html.Div(html.Table([encabezado, html.Tbody(cuerpo)], className="tabla"),
+                    className="tabla-contenedor")
+
+
+def tabla_pronosticados(filas: list[dict]):
+    if not filas:
+        return aviso("Todavía no hay partidos terminados con predicción.")
+    cuerpo = []
+    for p in filas:
+        favorito_local = p["prob_local"] >= 0.5
+        favorito = p["local"] if favorito_local else p["visitante"]
+        prob = p["prob_local"] if favorito_local else p["prob_visitante"]
+        cuerpo.append(html.Tr([
+            html.Td(fecha_corta(p["fecha"], con_anio=False), className="secundario"),
+            html.Td(html.Span([equipo_corto(p["visitante"], p["visitante_logo"]),
+                               html.Span(f"{p['puntos_visitante']}-{p['puntos_local']}",
+                                         className="marcador"),
+                               equipo_corto(p["local"], p["local_logo"])],
+                              className="partido")),
+            html.Td(f"{favorito} {porcentaje(prob, 0)}", className="num"),
+            html.Td(html.Span(["✓ Acertó" if p["acierto"] else "✕ Falló"],
+                              className=f"chip {'gano' if p['acierto'] else 'perdio'}")),
+        ]))
+    encabezado = html.Thead(html.Tr([html.Th("Fecha"), html.Th("Visitante - Local"),
+                                     html.Th("Favorito", className="num"), html.Th("Resultado")]))
+    return html.Div(html.Table([encabezado, html.Tbody(cuerpo)], className="tabla"),
+                    className="tabla-contenedor")
+
+
+@app.callback(
+    Output("kpis-modelo", "children"), Output("tabla-proximos", "children"),
+    Output("tabla-pronosticados", "children"), Output("nota-modelo", "children"),
+    Input("version-datos", "data"), Input("reloj-predicciones", "n_intervals"),
+)
+def actualizar_predicciones(_, __):
+    try:
+        estado = api_get("/modelo")
+        if estado["estado"] != "cargado":
+            mensaje = estado.get("error") or "El modelo se está cargando."
+            return [], aviso(f"Sin modelo en producción todavía: {mensaje}"), None, None
+        proximas = api_get("/predicciones", cuales="proximas", limite=15)
+        terminadas = api_get("/predicciones", cuales="terminadas", limite=10)
+        temporada = terminadas[0]["temporada"] if terminadas else None
+        rendimiento = (api_get("/predicciones/rendimiento", temporada=temporada)
+                       if temporada else {"por_origen": []})
+    except requests.RequestException:
+        log.exception("Error al consultar las predicciones")
+        return [], aviso("API no disponible."), None, None
+
+    modelo = estado["modelo"]
+    prueba = modelo["metricas_prueba"]
+    total = next((r for r in rendimiento["por_origen"] if r["origen"] == "total"), None)
+    kpis = [
+        kpi("Modelo en producción", f"v{modelo['version']}",
+            f"{modelo['elegido']} · datos {modelo['datos_version']}"),
+        kpi("Acierto en la evaluación", porcentaje(prueba["accuracy"]),
+            f"Temporada de prueba · log loss {prueba['log_loss']:.3f}"),
+        kpi(f"Acierto en {etiqueta_temporada(temporada)}" if temporada else "Acierto en producción",
+            porcentaje(total["accuracy"]) if total else "—",
+            f"{total['partidos']} partidos terminados · log loss {total['log_loss']:.3f}"
+            if total else "Sin partidos terminados"),
+        kpi("Próximos partidos", str(len(proximas)), "con probabilidad calculada"),
+    ]
+    ultima = estado.get("ultima_actualizacion") or {}
+    nota = (f"{modelo['nombre']} versión {modelo['version']} (alias champion en MLflow). "
+            f"Predicciones recalculadas: {fecha_hora(ultima.get('en'))}.")
+    return kpis, tabla_proximos(proximas), tabla_pronosticados(terminadas), nota
 
 
 if __name__ == "__main__":
