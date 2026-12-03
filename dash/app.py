@@ -3,7 +3,7 @@
 Consulta la API FastAPI (no se conecta directamente a PostgreSQL) y muestra la
 información almacenada mediante gráficas interactivas. Desde aquí también se
 puede lanzar la obtención de datos desde la API de ESPN y ver las predicciones
-del modelo en producción.
+del modelo en producción y su monitoreo.
 """
 import logging
 import os
@@ -203,6 +203,21 @@ def construir_layout():
                 html.P(id="nota-modelo", className="nota-modelo"),
             ], subtitulo="Probabilidad de que gane cada equipo, calculada antes del partido por "
                          "el modelo en producción (registrado en MLflow)."),
+
+            tarjeta("Monitoreo del modelo", [
+                html.Div(id="estado-monitoreo"),
+                html.Div([
+                    html.Div([html.H4("Log loss por semana"),
+                              dcc.Graph(id="graf-semanas", config=CONFIG_GRAFICA)]),
+                    html.Div([html.H4("Deriva de cada entrada (PSI)"),
+                              dcc.Graph(id="graf-deriva", config=CONFIG_GRAFICA)]),
+                ], className="rejilla-2 tablas"),
+                html.Details([html.Summary("Ver los datos de las gráficas"),
+                              html.Div(id="tablas-monitoreo", className="rejilla-2 tablas")],
+                             className="detalles"),
+                html.P(id="nota-monitoreo", className="nota-modelo"),
+            ], subtitulo="¿El modelo sigue funcionando? Rendimiento con los partidos ya jugados y "
+                         "cambios en sus entradas frente a las temporadas de entrenamiento."),
 
             html.Div([
                 html.Div([html.Label("Temporada", htmlFor="filtro-temporada"),
@@ -800,6 +815,159 @@ def actualizar_predicciones(_, __):
     nota = (f"{modelo['nombre']} versión {modelo['version']} (alias champion en MLflow). "
             f"Predicciones recalculadas: {fecha_hora(ultima.get('en'))}.")
     return kpis, tabla_proximos(proximas), tabla_pronosticados(terminadas), nota
+
+
+# ---------------------------------------------------------------------------
+# Monitoreo del modelo
+# ---------------------------------------------------------------------------
+
+NOMBRES_CHEQUEO = {"rendimiento": "Rendimiento", "calibracion": "Calibración",
+                   "deriva": "Deriva de las entradas", "frescura": "Frescura de los datos",
+                   "cobertura": "Cobertura"}
+NIVELES = {"ok": ("✓", "OK"), "advertencia": ("!", "Advertencia"), "alerta": ("✕", "Alerta")}
+# Colores de estado: siempre acompañados del texto del nivel.
+COLOR_NIVEL = {"ok": AZUL, "advertencia": "#fbb315", "alerta": "#dc3c3d"}
+RESUMEN_ESTADO = {
+    "ok": "El modelo se comporta como en la evaluación.",
+    "advertencia": "Hay cambios que conviene vigilar.",
+    "alerta": "Cambio importante: conviene revisar o reentrenar el modelo.",
+}
+
+
+def chip_nivel(nivel: str):
+    icono, texto = NIVELES[nivel]
+    return html.Span([html.Span(icono, className="icono"), texto], className=f"chip {nivel}")
+
+
+def estado_monitoreo(reporte: dict):
+    chequeos = [html.Div([
+        html.Div([html.Span(NOMBRES_CHEQUEO.get(c["chequeo"], c["chequeo"]),
+                            className="chequeo-nombre"), chip_nivel(c["nivel"])],
+                 className="chequeo-cabecera"),
+        html.P(c["detalle"], className="chequeo-detalle"),
+    ], className="chequeo") for c in reporte["chequeos"]]
+    return [
+        html.P([html.Span("Estado general", className="chequeo-nombre"),
+                chip_nivel(reporte["estado"]), RESUMEN_ESTADO[reporte["estado"]]],
+               className="estado-general"),
+        html.Div(chequeos, className="chequeos"),
+    ]
+
+
+def figura_semanas(reporte: dict) -> go.Figure:
+    semanas = pd.DataFrame(reporte["semanas"])
+    if semanas.empty:
+        return figura_vacia("Todavía no hay partidos terminados con predicción.", 340)
+    prueba = reporte["rendimiento"]["prueba"]["log_loss"]
+    alerta = prueba + reporte["umbrales"]["rendimiento"]["alerta"]
+    etiquetas = [fecha_corta(s, con_anio=False) for s in semanas["semana"]]
+    fig = go.Figure(go.Scatter(
+        x=etiquetas, y=semanas["log_loss"], mode="lines+markers",
+        line=dict(color=AZUL, width=2),
+        marker=dict(size=9, color=AZUL, line=dict(color=SUPERFICIE, width=2)),
+        customdata=semanas[["partidos", "accuracy"]],
+        hovertemplate=("Semana del %{x}<br>Log loss %{y:.3f}<br>"
+                       "%{customdata[0]} partidos · acierto %{customdata[1]:.1%}<extra></extra>"),
+    ))
+    for valor, texto, color in ((prueba, f"Prueba: {prueba:.3f}", TINTA_2),
+                                (alerta, f"Alerta sobre el acumulado: {alerta:.3f}",
+                                 COLOR_NIVEL["alerta"])):
+        fig.add_hline(y=valor, line=dict(color=color, width=1), annotation_text=texto,
+                      annotation_position="top right",
+                      annotation_font=dict(size=11, color=TINTA_2))
+    fig.update_xaxes(title="Semana (inicia en lunes)", type="category")
+    fig.update_yaxes(title="Log loss (menor es mejor)")
+    return estilo(fig, 340, showlegend=False, hovermode="x")
+
+
+def figura_deriva(reporte: dict) -> go.Figure:
+    deriva = pd.DataFrame(reporte["deriva"])
+    if deriva.empty:
+        return figura_vacia("Sin predicciones en la temporada en producción.", 340)
+    deriva = deriva.sort_values("psi")  # la de mayor deriva queda arriba
+    umbrales = reporte["umbrales"]["deriva_psi"]
+    etiquetas = [f"{p:.2f} · {NIVELES[n][1].lower()}" if n != "ok" else ""
+                 for p, n in zip(deriva["psi"], deriva["nivel"])]
+    fig = go.Figure(go.Bar(
+        x=deriva["psi"], y=deriva["columna"], orientation="h",
+        marker=dict(color=deriva["nivel"].map(COLOR_NIVEL), cornerradius=4),
+        text=etiquetas, textposition="outside", cliponaxis=False,
+        textfont=dict(size=11, color=TINTA_2),
+        customdata=deriva[["media_referencia", "media_produccion",
+                           "desviacion_referencia", "desviacion_produccion"]],
+        hovertemplate=("<b>%{y}</b> · PSI %{x:.3f}<br>"
+                       "Media: %{customdata[0]:.3g} entrenamiento, %{customdata[1]:.3g} producción<br>"
+                       "Desviación: %{customdata[2]:.3g} entrenamiento, "
+                       "%{customdata[3]:.3g} producción<extra></extra>"),
+    ))
+    for nivel_umbral in ("advertencia", "alerta"):
+        fig.add_vline(x=umbrales[nivel_umbral], line=dict(color=TENUE, width=1),
+                      annotation_text=f"{NIVELES[nivel_umbral][1].lower()} {umbrales[nivel_umbral]}",
+                      annotation_position="top",
+                      annotation_font=dict(size=11, color=TINTA_2))
+    maximo = max(float(deriva["psi"].max()), umbrales["alerta"]) * 1.3
+    fig.update_xaxes(title="PSI frente al mismo tramo de las temporadas de entrenamiento",
+                     range=[0, maximo])
+    return estilo(fig, 340, showlegend=False, bargap=0.3,
+                  margin=dict(l=150, r=24, t=40, b=48))
+
+
+def tablas_monitoreo(reporte: dict):
+    def tabla(encabezados, filas):
+        return html.Div(html.Table([
+            html.Thead(html.Tr([html.Th(t, className="num" if i else None)
+                                for i, t in enumerate(encabezados)])),
+            html.Tbody([html.Tr([html.Td(v, className="num" if i else None)
+                                 for i, v in enumerate(f)]) for f in filas]),
+        ], className="tabla"), className="tabla-contenedor")
+
+    def numero(valor, formato):
+        return "—" if valor is None else format(valor, formato)
+
+    semanas = tabla(["Semana", "Partidos", "Log loss", "Acierto", "Local predicho",
+                     "Local real"],
+                    [[fecha_corta(s["semana"], con_anio=False), s["partidos"],
+                      numero(s["log_loss"], ".3f"), porcentaje(s["accuracy"]),
+                      porcentaje(s["prob_local_media"]), porcentaje(s["victorias_local"])]
+                     for s in reporte["semanas"]])
+    deriva = tabla(["Entrada", "PSI", "Media ref.", "Media prod.", "Desv. ref.", "Desv. prod."],
+                   [[d["columna"], numero(d["psi"], ".3f"), numero(d["media_referencia"], ".3g"),
+                     numero(d["media_produccion"], ".3g"),
+                     numero(d["desviacion_referencia"], ".3g"),
+                     numero(d["desviacion_produccion"], ".3g")]
+                    for d in reporte["deriva"]])
+    return [html.Div([html.H4("Por semana"), semanas]),
+            html.Div([html.H4("Por entrada (ref.: temporadas de entrenamiento)"), deriva])]
+
+
+@app.callback(
+    Output("estado-monitoreo", "children"), Output("graf-semanas", "figure"),
+    Output("graf-deriva", "figure"), Output("tablas-monitoreo", "children"),
+    Output("nota-monitoreo", "children"),
+    Input("version-datos", "data"), Input("reloj-predicciones", "n_intervals"),
+)
+def actualizar_monitoreo(_, __):
+    try:
+        reporte = api_get("/monitoreo")
+    except requests.RequestException as error:
+        sin_modelo = getattr(error.response, "status_code", None) == 503
+        if not sin_modelo:
+            log.exception("Error al consultar el monitoreo")
+        mensaje = ("El monitoreo empieza cuando haya un modelo en producción." if sin_modelo
+                   else "API no disponible.")
+        vacia = figura_vacia(mensaje, 340)
+        return aviso(mensaje), vacia, vacia, None, None
+
+    tramo = reporte["tramo"]
+    desde, hasta = tramo["temporadas_referencia"]
+    nota = (f"Reporte del {fecha_hora(reporte['generado_en'])}. Referencia: "
+            f"{tramo['partidos_referencia']:,} partidos de {etiqueta_temporada(desde)} a "
+            f"{etiqueta_temporada(hasta)}, días {tramo['dias_desde']} a {tramo['dias_hasta']} "
+            f"de cada temporada; producción: {tramo['partidos_produccion']} predicciones desde "
+            f"{etiqueta_temporada(tramo['temporada_produccion_desde'])}. Cada día se registra "
+            f"una copia en MLflow (experimento {reporte['umbrales']['experimento']}).")
+    return (estado_monitoreo(reporte), figura_semanas(reporte), figura_deriva(reporte),
+            tablas_monitoreo(reporte), nota)
 
 
 if __name__ == "__main__":

@@ -174,7 +174,20 @@ main { display: flex; flex-direction: column; gap: 16px; }
 .chip .icono { font-size: 11px; }
 .chip.completada, .chip.gano { background: var(--exito-fondo); color: var(--exito); }
 .chip.error, .chip.perdio { background: var(--critico-fondo); color: var(--critico); }
-.chip.en_proceso { background: var(--aviso-fondo); color: #7a5300; }
+.chip.en_proceso, .chip.advertencia { background: var(--aviso-fondo); color: #7a5300; }
+.chip.ok { background: var(--exito-fondo); color: var(--exito); }
+.chip.alerta { background: var(--critico-fondo); color: var(--critico); }
+
+/* Monitoreo del modelo */
+.estado-general { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; font-size: 13px; color: var(--tinta-2); }
+.chequeos { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.chequeo { border: 1px solid var(--borde); border-radius: var(--radio); padding: 10px 12px; min-width: 0; }
+.chequeo-cabecera { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.chequeo-nombre { font-size: 13px; font-weight: 600; color: var(--tinta); }
+.chequeo-detalle { margin: 6px 0 0; font-size: 12px; color: var(--tinta-2); overflow-wrap: anywhere; }
+.detalles { margin-top: 8px; font-size: 13px; }
+.detalles summary { cursor: pointer; color: var(--tinta-2); font-weight: 600; }
+.detalles[open] summary { margin-bottom: 8px; }
 
 .aviso { color: var(--tenue); margin: 8px 0; }
 
