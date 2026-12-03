@@ -17,6 +17,7 @@ de lo que pide el entregable: problemática, API, arquitectura, base de datos y 
 | **Almacenamiento** | Contenedor `db`: **PostgreSQL 17** (8 tablas + 2 vistas analíticas) |
 | **Visualización** | Contenedor `dash`: **Python + Dash + Plotly**, servido con Gunicorn |
 | **Modelo** | Probabilidad de victoria local (regresión logística) entrenada en la imagen de `api`, registrada en el contenedor `mlflow` (**MLflow 3**) y servida por la API al dashboard |
+| **Monitoreo** | Rendimiento, calibración y deriva (PSI) del modelo en producción, con un reporte diario en MLflow y una sección en el dashboard |
 | **Orquestación** | Docker Compose (`compose.yaml`), red interna y healthchecks |
 | **Datos** | Copia fija versionada en `data/snapshot` (temporadas 2018-19 a 2026-27 hasta el corte), con huellas SHA-256. Se carga sola al crear la base |
 
@@ -117,6 +118,7 @@ flowchart LR
     U -- "localhost:8050" --> DASH
     ENT -- "registra el modelo champion" --> MLF
     MLF -- "descarga el champion" --> API
+    API -- "reporte diario de monitoreo" --> MLF
     U -. "Swagger: localhost:8000/docs" .-> API
     U -. "localhost:5001" .-> MLF
 ```
@@ -318,6 +320,8 @@ Documentación interactiva en **http://localhost:8000/docs**, donde se pueden pr
 | POST | `/modelo/recargar` | Vuelve a descargar el `champion` y recalcula las predicciones |
 | GET | `/predicciones` | Probabilidad de victoria local: `cuales=proximas`, `terminadas` o `todas` |
 | GET | `/predicciones/rendimiento` | Acierto, log loss y Brier de las predicciones de partidos terminados |
+| GET | `/monitoreo` | Monitoreo del modelo: rendimiento, calibración, deriva (PSI), frescura y cobertura |
+| POST | `/monitoreo/registrar` | Guarda el reporte de monitoreo como corrida de MLflow |
 
 Los `POST` responden `202 Accepted` de inmediato (la descarga corre en segundo plano), `409` si ya
 hay otra ingesta en curso y `422` si los parámetros no son válidos (por ejemplo, `hasta` < `desde`).
@@ -331,15 +335,18 @@ http://localhost:8050
 1. **Obtención de datos.** Botones para lanzar el ETL y barra de progreso en vivo mientras corre una carga.
 2. **Predicciones del modelo.** Versión en producción, acierto esperado y real, próximos partidos
    con la probabilidad de cada equipo y últimos partidos pronosticados con su resultado.
-3. **Filtros** (fijos al hacer scroll): temporada, fase y equipo. Todas las gráficas responden a ellos.
-4. **Indicadores:** partidos jugados, puntos por equipo y partido, mejor récord, partido con más
+3. **Monitoreo del modelo.** Estado general y de cada chequeo (rendimiento, calibración, deriva,
+   frescura y cobertura), log loss por semana frente al de la evaluación y PSI de cada entrada.
+   Las tablas con los datos de las gráficas están en *Ver los datos de las gráficas*.
+4. **Filtros** (fijos al hacer scroll): temporada, fase y equipo. Todas las gráficas responden a ellos.
+5. **Indicadores:** partidos jugados, puntos por equipo y partido, mejor récord, partido con más
    puntos y última actualización.
-5. **Ofensiva vs. defensiva** (dispersión): cada equipo según los puntos que anota y los que permite.
+6. **Ofensiva vs. defensiva** (dispersión): cada equipo según los puntos que anota y los que permite.
    El eje vertical está invertido, así que arriba a la derecha quedan los equipos que anotan más y
    permiten menos. El equipo seleccionado aparece con un anillo.
-6. **Diferencial de puntos** (barras divergentes): azul positivo, rojo negativo.
-7. **Clasificación** por conferencia, con logos. Marca playoffs directos (1-6) y Play-In (7-10).
-8. **Vista de equipo:** récord total, de local y de visita; puntos por partido con media móvil de 10
+7. **Diferencial de puntos** (barras divergentes): azul positivo, rojo negativo.
+8. **Clasificación** por conferencia, con logos. Marca playoffs directos (1-6) y Play-In (7-10).
+9. **Vista de equipo:** récord total, de local y de visita; puntos por partido con media móvil de 10
    juegos; puntos por cuarto frente al promedio de la liga; últimos 10 partidos.
 
 Cuando termina una ingesta, el dashboard se recarga solo con los datos nuevos.
@@ -361,6 +368,7 @@ ProyectoDocker/
 │   ├── 02-validacion-y-caracteristicas.md
 │   ├── 03-entrenamiento-y-evaluacion.md
 │   ├── 04-despliegue.md
+│   ├── 05-monitoreo.md
 │   └── img/                  # Gráficas citadas en los documentos
 ├── notebooks/                # Contenedor opcional de análisis exploratorio (JupyterLab)
 │   ├── Dockerfile
@@ -388,6 +396,7 @@ ProyectoDocker/
 │   │   ├── db.py             # Pool de conexiones a PostgreSQL
 │   │   ├── config.py         # Variables de entorno
 │   │   ├── predicciones.py   # Modelo en producción: qué se predice, bitácora en PostgreSQL
+│   │   ├── monitoreo.py      # Reporte de monitoreo desde PostgreSQL y registro diario en MLflow
 │   │   └── ml/
 │   │       ├── datos.py            # Copia fija o base -> tabla canónica
 │   │       ├── validacion.py       # Esquemas de Pandera (errores y advertencias)
@@ -395,13 +404,15 @@ ProyectoDocker/
 │   │       ├── preparacion.py      # Pipeline completo y división temporal
 │   │       ├── entrenamiento.py    # Candidatos, selección con validación, evaluación en prueba
 │   │       ├── registro.py         # Registro en MLflow y promoción a champion
-│   │       └── servicio.py         # Descarga el champion de MLflow y predice
+│   │       ├── servicio.py         # Descarga el champion de MLflow y predice
+│   │       └── monitoreo.py        # PSI, rendimiento, calibración y niveles de cada chequeo
 │   ├── scripts/
 │   │   ├── cargar_datos.py   # Carga desde la terminal (mismo ETL)
 │   │   ├── snapshot.py       # Exporta y verifica la copia fija de los datos
 │   │   ├── preparar_datos.py # Reporte de validación y paridad copia fija vs base
-│   │   └── entrenar.py       # Entrena, evalúa y registra el modelo en MLflow
-│   └── tests/                # Pruebas automáticas (pytest): validación, sin fuga, entrenamiento, servicio
+│   │   ├── entrenar.py       # Entrena, evalúa y registra el modelo en MLflow
+│   │   └── monitorear.py     # Reporte de monitoreo en la terminal (--registrar: también en MLflow)
+│   └── tests/                # Pruebas automáticas (pytest): validación, sin fuga, entrenamiento, servicio, monitoreo
 └── dash/                     # Contenedor Python-Dash
     ├── Dockerfile            # FROM python:3.12-slim + Gunicorn
     ├── requirements.txt

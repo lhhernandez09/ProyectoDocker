@@ -109,7 +109,8 @@ copia fija (entrenamiento):
 docker compose exec api python -m scripts.preparar_datos --paridad
 ```
 
-Pruebas automáticas (validación, características sin fuga, entrenamiento y registro del modelo):
+Pruebas automáticas (validación, características sin fuga, entrenamiento, registro, servicio
+y monitoreo del modelo):
 
 ```bash
 docker compose --profile test run --rm pruebas
@@ -152,6 +153,24 @@ de cada ingesta, se guardan en la tabla `predicciones` y se muestran en el dashb
 ```bash
 curl -s "http://localhost:8000/predicciones?cuales=proximas"
 ```
+
+## Monitoreo del modelo
+
+Compara el rendimiento en la temporada en curso con el de la evaluación, revisa la calibración y
+mide con PSI si cambiaron las entradas del modelo frente al mismo tramo de las temporadas de
+entrenamiento. También vigila que los datos estén al día y que todos los partidos terminados
+tengan predicción. La API guarda un reporte diario en MLflow (experimento
+`nba-gana-local-monitoreo`) y el dashboard lo muestra en *Monitoreo del modelo*. Detalle y
+resultados en [`docs/05-monitoreo.md`](docs/05-monitoreo.md).
+
+```bash
+docker compose exec api python -m scripts.monitorear
+```
+
+| Endpoint | Qué devuelve |
+|---|---|
+| `GET /monitoreo` | Estado general, chequeos, deriva por entrada y rendimiento por semana |
+| `POST /monitoreo/registrar` | Guarda el reporte actual como corrida de MLflow |
 
 ## Detener
 
