@@ -1,10 +1,12 @@
 # NBA Analytics: Docker + FastAPI + PostgreSQL + Dash
 
 Prototipo que **obtiene** partidos de la NBA desde la API pública de ESPN, los **almacena** en
-PostgreSQL y los **visualiza** en un dashboard de Dash. Corre en 3 contenedores Docker.
+PostgreSQL, los **visualiza** en un dashboard de Dash y entrena un modelo que estima la
+probabilidad de que gane el equipo local, registrado en MLflow. Corre en 4 contenedores Docker.
 
 ```
 API de ESPN ──► api (FastAPI · Ubuntu) ──► db (PostgreSQL) ◄── api ◄── dash (Python-Dash) ◄── navegador
+                 └── entrenamiento ──► mlflow (experimentos y registro de modelos)
 ```
 
 ## Arranque rápido
@@ -27,6 +29,7 @@ docker compose ps
 |---|---|
 | Dashboard (Dash) | http://localhost:8050 |
 | API + documentación Swagger | http://localhost:8000/docs |
+| MLflow (experimentos y modelos) | http://localhost:5001 |
 | PostgreSQL (pgAdmin/DBeaver, opcional) | `127.0.0.1:5433`, base `nba`, usuario `nba_user` |
 
 En el primer arranque la base se llena sola con la **copia fija** de `data/snapshot` (temporadas
@@ -103,11 +106,31 @@ copia fija (entrenamiento):
 docker compose exec api python -m scripts.preparar_datos --paridad
 ```
 
-Pruebas automáticas (validación, cálculo de características y prueba anti-fuga):
+Pruebas automáticas (validación, características sin fuga, entrenamiento y registro del modelo):
 
 ```bash
 docker compose --profile test run --rm pruebas
 ```
+
+## Entrenamiento y registro del modelo
+
+[`scripts/entrenar.py`](api/scripts/entrenar.py) entrena 15 candidatos, elige el mejor con la
+temporada de validación, lo evalúa una vez con la de prueba y registra todo en MLflow. El modelo
+recibe el alias `champion` solo si cumple los criterios de éxito. Detalle y resultados en
+[`docs/03-entrenamiento-y-evaluacion.md`](docs/03-entrenamiento-y-evaluacion.md).
+
+```bash
+docker compose exec api python -m scripts.entrenar
+```
+
+Con los mismos datos y parámetros se obtiene el mismo modelo y las mismas métricas. Para guardar
+también el commit de Git en la corrida:
+
+```bash
+docker compose exec -e GIT_COMMIT="$(git rev-parse --short HEAD)" api python -m scripts.entrenar
+```
+
+Los resultados quedan en http://localhost:5001 (volumen `mlflow_datos`).
 
 ## Detener
 
@@ -115,4 +138,5 @@ docker compose --profile test run --rm pruebas
 docker compose down
 ```
 
-`down` conserva los datos (volumen `pg_data`). `docker compose down -v` borra también la base.
+`down` conserva los datos (volúmenes `pg_data` y `mlflow_datos`). `docker compose down -v` borra
+también la base y el registro de MLflow.

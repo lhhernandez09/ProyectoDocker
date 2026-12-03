@@ -111,8 +111,8 @@ M       = (margen + 3)^0.8 / (7.5 + 0.006 · diferencia de Elo a favor del ganad
 | `regresion_temporada` | 0.25 | Al iniciar cada temporada el rating regresa 25% hacia 1505 (cambian las plantillas) |
 
 El multiplicador `M` hace que ganar por mucho mueva más el rating, pero amortigua el efecto
-cuando gana el favorito. Los parámetros no se ajustaron con el conjunto de prueba; en la etapa 3
-se ajustan solo con validación.
+cuando gana el favorito. Los parámetros no se ajustaron con el conjunto de prueba y se mantienen
+fijos en el entrenamiento (docs/03, sección 3.3).
 
 ## 2.4 Cómo se evita la fuga de información
 
@@ -130,7 +130,7 @@ cambie, ni la del propio partido en la fecha de corte.
 
 **La prueba detecta fugas reales.** Para comprobarlo se introdujo a propósito una fuga en una copia
 del código (actualizar el estado *antes* de leer las características): las tres variantes de la
-prueba fallaron, junto con otras cuatro pruebas de cálculo. Con el código correcto pasan las 20.
+prueba fallaron, junto con otras cuatro pruebas de cálculo. Con el código correcto pasan todas.
 
 ## 2.5 Paridad entre entrenamiento y producción
 
@@ -176,4 +176,4 @@ docker compose --profile test run --rm pruebas
 ```
 
 El primero muestra el reporte de validación, los partidos por conjunto, los faltantes y el chequeo
-del Elo. El tercero ejecuta las 20 pruebas automáticas, sin red y usando solo la copia fija.
+del Elo. El tercero ejecuta las pruebas automáticas, sin red y usando solo la copia fija.

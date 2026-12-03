@@ -16,6 +16,7 @@ de lo que pide el entregable: problemática, API, arquitectura, base de datos y 
 | **Obtención** | Contenedor `api`: **FastAPI sobre Ubuntu 24.04** con un proceso ETL y scripts de carga |
 | **Almacenamiento** | Contenedor `db`: **PostgreSQL 17** (8 tablas + 2 vistas analíticas) |
 | **Visualización** | Contenedor `dash`: **Python + Dash + Plotly**, servido con Gunicorn |
+| **Modelo** | Probabilidad de victoria local (regresión logística) entrenada en la imagen de `api` y registrada en el contenedor `mlflow` (**MLflow 3**) |
 | **Orquestación** | Docker Compose (`compose.yaml`), red interna y healthchecks |
 | **Datos** | Copia fija versionada en `data/snapshot` (temporadas 2018-19 a 2026-27 hasta el corte), con huellas SHA-256. Se carga sola al crear la base |
 
@@ -26,7 +27,7 @@ de lo que pide el entregable: problemática, API, arquitectura, base de datos y 
 | 1. Obtención de datos vía API (contenedor API-Ubuntu) | `api/` usa la imagen `ubuntu:24.04`. `app/espn.py` consume ESPN e `app/ingesta.py` hace el ETL. Se lanza desde el dashboard, desde Swagger, con un script o en automático cada 60 min. |
 | 2. Almacenamiento en un DBMS (contenedor BD) | `db` usa PostgreSQL 17. El esquema se crea solo al primer arranque desde `db/init/`. |
 | 3. Visualización (contenedor Python-Dash) | `dash/app.py`: 5 indicadores, 4 gráficas interactivas, clasificación por conferencia y tabla de partidos. |
-| 4. Contenerización (≥ 2 contenedores) | 3 contenedores: `db`, `api` y `dash`. |
+| 4. Contenerización (≥ 2 contenedores) | 4 contenedores: `db`, `api`, `dash` y `mlflow` (más `notebook` y `pruebas`, opcionales). |
 | 5. Integración de punta a punta | ESPN → `api` → `db` → `api` → `dash`. Los contenedores se comunican por nombre de servicio (`db:5432`, `api:8000`) dentro de la red de Compose. |
 
 ---
@@ -107,12 +108,15 @@ flowchart LR
         API["<b>api</b><br/>FastAPI + Uvicorn<br/>Ubuntu 24.04 · :8000"]
         DB[("<b>db</b><br/>PostgreSQL 17 · :5432<br/>volumen pg_data")]
         DASH["<b>dash</b><br/>Dash + Plotly + Gunicorn<br/>python:3.12-slim · :8050"]
+        MLF[("<b>mlflow</b><br/>MLflow 3 · :5000<br/>volumen mlflow_datos")]
     end
     ESPN -- "HTTPS / JSON" --> API
     API -- "SQL (psycopg 3)" --> DB
     DASH -- "HTTP REST (JSON)" --> API
     U -- "localhost:8050" --> DASH
+    API -- "entrenamiento: corridas y modelo" --> MLF
     U -. "Swagger: localhost:8000/docs" .-> API
+    U -. "localhost:5001" .-> MLF
 ```
 
 | Contenedor | Imagen | Función | Puerto publicado |
@@ -120,6 +124,7 @@ flowchart LR
 | `db` | `postgres:17` | Guarda equipos, partidos, estadísticas y la bitácora del ETL. Crea el esquema desde `db/init/` en el primer arranque. | `127.0.0.1:5433` (opcional, para pgAdmin/DBeaver) |
 | `api` | `nba-api:local` (construida desde `ubuntu:24.04`) | 1) Consume la API de ESPN y ejecuta el ETL. 2) Expone una API REST con los datos almacenados. 3) Sincroniza automáticamente ayer y hoy cada 60 min. | `127.0.0.1:8000` |
 | `dash` | `nba-dash:local` (construida desde `python:3.12-slim`) | Dashboard interactivo. **No se conecta a la base**: todo lo pide a la API. También puede lanzar ingestas. | `127.0.0.1:8050` |
+| `mlflow` | `nba-mlflow:local` (construida desde `python:3.12-slim`) | Experimentos (parámetros, métricas, artefactos) y registro de modelos con el alias `champion`. Solo acepta los encabezados `Host` de `mlflow:5000` y `localhost`. | `127.0.0.1:5001` |
 
 ### Decisiones de arquitectura
 
@@ -130,8 +135,9 @@ flowchart LR
 - **Orden de arranque con healthchecks.** `db` está *healthy* solo cuando el esquema existe (la prueba
   consulta la tabla `ingestas` por TCP). `api` espera a `db`, y `dash` espera a que `api` responda en `/salud`.
 - **Puertos publicados solo en `127.0.0.1`.** Los servicios no quedan expuestos a la red local.
-- **Usuarios sin privilegios.** `api` corre como `ubuntu` y `dash` como `dash`, no como root.
-- **Persistencia.** Los datos viven en el volumen `pg_data`: sobreviven a `docker compose down`.
+- **Usuarios sin privilegios.** `api` corre como `ubuntu`, `dash` como `dash` y `mlflow` como `mlflow`, no como root.
+- **Persistencia.** Los datos viven en el volumen `pg_data` y el registro de MLflow en `mlflow_datos`:
+  sobreviven a `docker compose down`.
 
 ---
 
@@ -335,7 +341,7 @@ Cuando termina una ingesta, el dashboard se recarga solo con los datos nuevos.
 
 ```
 ProyectoDocker/
-├── compose.yaml              # Orquestación: db, api, dash (+ notebook "eda" y pruebas "test")
+├── compose.yaml              # Orquestación: db, api, dash, mlflow (+ notebook "eda" y pruebas "test")
 ├── .env.example              # Plantilla de variables (copiar a .env)
 ├── README.md                 # Arranque rápido
 ├── GUIA.md                   # Esta guía
@@ -343,7 +349,9 @@ ProyectoDocker/
 │   └── snapshot/             # Copia fija de los datos: CSV gzip + SHA256SUMS + MANIFEST.json
 ├── docs/
 │   ├── 01-definicion-del-problema.md
-│   └── 02-validacion-y-caracteristicas.md
+│   ├── 02-validacion-y-caracteristicas.md
+│   ├── 03-entrenamiento-y-evaluacion.md
+│   └── img/                  # Gráficas citadas en los documentos
 ├── notebooks/                # Contenedor opcional de análisis exploratorio (JupyterLab)
 │   ├── Dockerfile
 │   ├── requirements.txt
@@ -354,11 +362,14 @@ ProyectoDocker/
 │   │   ├── 02-vistas.sql     # v_resultados_equipo y v_clasificacion
 │   │   └── 03-snapshot.sh    # Carga la copia fija en una base nueva (verifica SHA-256)
 │   └── consultas_demo.sql    # Consultas para mostrar en clase (no se ejecuta al iniciar)
-├── api/                      # Contenedor API-Ubuntu (también prepara datos y entrenará el modelo)
+├── mlflow/                   # Contenedor MLflow: experimentos y registro de modelos
+│   ├── Dockerfile            # FROM python:3.12-slim; metadatos en SQLite, artefactos en el volumen
+│   └── requirements.txt
+├── api/                      # Contenedor API-Ubuntu (también prepara datos y entrena el modelo)
 │   ├── Dockerfile            # FROM ubuntu:24.04; etapas "produccion" y "pruebas"
 │   ├── requirements.txt
 │   ├── requirements-dev.txt  # pytest (solo en la etapa de pruebas)
-│   ├── params.yaml           # Parámetros versionados: población, división temporal, Elo
+│   ├── params.yaml           # Parámetros versionados: población, división, Elo, candidatos, criterios
 │   ├── app/
 │   │   ├── main.py           # Endpoints FastAPI, arranque y sincronización automática
 │   │   ├── espn.py           # Cliente de la API de ESPN (extracción)
@@ -370,12 +381,15 @@ ProyectoDocker/
 │   │       ├── datos.py            # Copia fija o base -> tabla canónica
 │   │       ├── validacion.py       # Esquemas de Pandera (errores y advertencias)
 │   │       ├── caracteristicas.py  # Características sin fuga de información (Elo, promedios, descanso)
-│   │       └── preparacion.py      # Pipeline completo y división temporal
+│   │       ├── preparacion.py      # Pipeline completo y división temporal
+│   │       ├── entrenamiento.py    # Candidatos, selección con validación, evaluación en prueba
+│   │       └── registro.py         # Registro en MLflow y promoción a champion
 │   ├── scripts/
 │   │   ├── cargar_datos.py   # Carga desde la terminal (mismo ETL)
 │   │   ├── snapshot.py       # Exporta y verifica la copia fija de los datos
-│   │   └── preparar_datos.py # Reporte de validación y paridad copia fija vs base
-│   └── tests/                # Pruebas automáticas (pytest), incluida la prueba anti-fuga
+│   │   ├── preparar_datos.py # Reporte de validación y paridad copia fija vs base
+│   │   └── entrenar.py       # Entrena, evalúa y registra el modelo en MLflow
+│   └── tests/                # Pruebas automáticas (pytest): validación, sin fuga, entrenamiento
 └── dash/                     # Contenedor Python-Dash
     ├── Dockerfile            # FROM python:3.12-slim + Gunicorn
     ├── requirements.txt
@@ -401,7 +415,7 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-5. Verifica que `db` y `api` aparezcan como `healthy`:
+5. Verifica que `db`, `mlflow` y `api` aparezcan como `healthy`:
 
 ```bash
 docker compose ps
@@ -421,7 +435,7 @@ docker compose ps
 1. **Problemática (30 s).** "Los datos de la NBA están dispersos y solo muestran el día; quiero un
    histórico consultable y comparativo."
 2. **Arquitectura (1 min).** Muestra el diagrama de la sección 4 y luego `docker compose ps` con los
-   3 contenedores *healthy*.
+   4 contenedores *healthy*.
 3. **API de ESPN (45 s).** Abre en el navegador
    `https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=20260115`
    y señala marcador, cuartos y estadísticas en el JSON.
@@ -492,7 +506,7 @@ empezar desde cero, por ejemplo después de modificar los archivos de `db/init/`
 | Síntoma | Solución |
 |---|---|
 | `Cannot connect to the Docker daemon` | Abre Docker Desktop y espera a que termine de iniciar. |
-| Puerto 8050, 8000 o 5433 ocupado | Cambia el primer número del mapeo en `compose.yaml` (por ejemplo, `127.0.0.1:8051:8050`). |
+| Puerto 8050, 8000, 5001 o 5433 ocupado | Cambia el primer número del mapeo en `compose.yaml` (por ejemplo, `127.0.0.1:8051:8050`). |
 | `db` nunca llega a *healthy* | Revisa `docker compose logs db`. Un error en un `.sql` de `db/init/` detiene la inicialización. |
 | Cambié `db/init/*.sql` y no pasa nada | Esos scripts solo corren con el volumen vacío. Usa `docker compose down -v` y vuelve a levantar. |
 | `password authentication failed` tras editar `.env` | El volumen conserva la contraseña original. Restaura la anterior o borra el volumen con `down -v`. |
