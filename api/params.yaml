@@ -30,8 +30,41 @@ caracteristicas:
     # Cuánto se mueve el rating después de cada partido.
     k: 20
     # Ventaja de localía en puntos Elo. 40 equivale a ~55.7% de victorias locales entre equipos
-    # parejos, la tasa observada en el EDA. Se ajusta en la etapa de entrenamiento.
+    # parejos, la tasa observada en el EDA.
     ventaja_local: 40
     # Al empezar cada temporada el rating regresa una fracción hacia la media.
     regresion_temporada: 0.25
     media: 1505
+
+entrenamiento:
+  # Nombres en MLflow (http://localhost:5001).
+  experimento: nba-gana-local
+  modelo_registrado: nba-gana-local
+  # Cada combinación de columnas x hiperparámetros se entrena con "entrenamiento" y se mide en
+  # "validacion"; gana el menor log loss. El elegido se reentrena con entrenamiento + validación
+  # y se evalúa una sola vez en "prueba". Columnas: elo (solo elo_prob_local), diferencias
+  # (contexto + dif_X) o todas (contexto + X_local, X_visita y dif_X).
+  candidatos:
+    - tipo: elo                     # referencia: la probabilidad del rating Elo, sin aprender nada
+      columnas: [elo]
+    - tipo: regresion_logistica
+      columnas: [diferencias, todas]
+      hiperparametros:
+        C: [0.01, 0.1, 1.0]         # inverso de la regularización
+    - tipo: gradient_boosting
+      columnas: [diferencias, todas]
+      hiperparametros:
+        learning_rate: [0.03, 0.05]
+        max_depth: [2, 3]
+        max_iter: [300]
+        min_samples_leaf: [50]
+        l2_regularization: [1.0]
+  calibracion:
+    intervalos: 10                  # intervalos de probabilidad de 10 puntos
+    min_partidos: 50                # intervalos con menos partidos no cuentan para el criterio
+  # Criterios de éxito (docs/01, sección 1.5), medidos en prueba. Si no se cumplen, el modelo se
+  # registra en MLflow pero no se promueve a producción.
+  criterios:
+    log_loss_max: 0.687             # probabilidad constante
+    accuracy_min: 0.666             # mejor récord previo
+    calibracion_max_desviacion: 0.05
