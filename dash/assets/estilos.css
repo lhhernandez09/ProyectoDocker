@@ -171,6 +171,8 @@ footer { margin-top: 28px; color: var(--tenue); font-size: 12px; text-align: cen
 /* Ajustes de componentes de Dash */
 .DateInput_input { font-size: 13px; padding: 6px 8px; font-family: var(--fuente); }
 .DateRangePickerInput { border-radius: 8px; overflow: hidden; }
+/* El calendario debe quedar encima de la barra de filtros fija (z-index 10) */
+.DateRangePicker_picker { z-index: 20; }
 
 /* Pantallas angostas ------------------------------------------------------------ */
 @media (max-width: 900px) {

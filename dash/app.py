@@ -184,8 +184,7 @@ def construir_layout():
                 ], className="controles-ingesta"),
                 html.Div(id="mensaje-ingesta"),
                 html.Div(id="progreso-ingesta"),
-            ], subtitulo="La API (FastAPI) consulta ESPN, transforma la respuesta y la guarda "
-                         "en PostgreSQL. Cada ejecución queda registrada en la tabla «ingestas»."),
+            ], subtitulo=" "),
 
             html.Div([
                 html.Div([html.Label("Temporada", htmlFor="filtro-temporada"),
@@ -223,8 +222,7 @@ def construir_layout():
             html.Div(id="encabezado-equipo", className="encabezado-equipo"),
 
             tarjeta("Puntos por partido", [dcc.Graph(id="graf-tendencia", config=CONFIG_GRAFICA)],
-                    subtitulo="Cada punto es un partido; las líneas son la media móvil de "
-                              "10 partidos."),
+                    subtitulo=" "),
 
             html.Div([
                 tarjeta("Puntos por cuarto", [dcc.Graph(id="graf-cuartos", config=CONFIG_GRAFICA)],
