@@ -83,6 +83,32 @@ ejecutarlo completo sin abrir JupyterLab:
 docker compose --profile eda run --rm notebook jupyter nbconvert --to notebook --execute --inplace notebooks/01_eda.ipynb
 ```
 
+## Validación de datos y características
+
+El código de [`api/app/ml/`](api/app/ml) valida los datos con Pandera y construye las
+características del modelo usando solo partidos anteriores a cada partido (sin fuga de
+información). Los parámetros viven en [`api/params.yaml`](api/params.yaml) y el detalle está en
+[`docs/02-validacion-y-caracteristicas.md`](docs/02-validacion-y-caracteristicas.md).
+
+Reporte de validación y de características:
+
+```bash
+docker compose exec api python -m scripts.preparar_datos
+```
+
+Comprobar que las características calculadas desde la base (producción) coinciden con las de la
+copia fija (entrenamiento):
+
+```bash
+docker compose exec api python -m scripts.preparar_datos --paridad
+```
+
+Pruebas automáticas (validación, cálculo de características y prueba anti-fuga):
+
+```bash
+docker compose --profile test run --rm pruebas
+```
+
 ## Detener
 
 ```bash

@@ -335,14 +335,15 @@ Cuando termina una ingesta, el dashboard se recarga solo con los datos nuevos.
 
 ```
 ProyectoDocker/
-├── compose.yaml              # Orquestación: db, api, dash (+ notebook opcional, perfil "eda")
+├── compose.yaml              # Orquestación: db, api, dash (+ notebook "eda" y pruebas "test")
 ├── .env.example              # Plantilla de variables (copiar a .env)
 ├── README.md                 # Arranque rápido
 ├── GUIA.md                   # Esta guía
 ├── data/
 │   └── snapshot/             # Copia fija de los datos: CSV gzip + SHA256SUMS + MANIFEST.json
 ├── docs/
-│   └── 01-definicion-del-problema.md
+│   ├── 01-definicion-del-problema.md
+│   └── 02-validacion-y-caracteristicas.md
 ├── notebooks/                # Contenedor opcional de análisis exploratorio (JupyterLab)
 │   ├── Dockerfile
 │   ├── requirements.txt
@@ -353,19 +354,28 @@ ProyectoDocker/
 │   │   ├── 02-vistas.sql     # v_resultados_equipo y v_clasificacion
 │   │   └── 03-snapshot.sh    # Carga la copia fija en una base nueva (verifica SHA-256)
 │   └── consultas_demo.sql    # Consultas para mostrar en clase (no se ejecuta al iniciar)
-├── api/                      # Contenedor API-Ubuntu
-│   ├── Dockerfile            # FROM ubuntu:24.04 + venv de Python
+├── api/                      # Contenedor API-Ubuntu (también prepara datos y entrenará el modelo)
+│   ├── Dockerfile            # FROM ubuntu:24.04; etapas "produccion" y "pruebas"
 │   ├── requirements.txt
+│   ├── requirements-dev.txt  # pytest (solo en la etapa de pruebas)
+│   ├── params.yaml           # Parámetros versionados: población, división temporal, Elo
 │   ├── app/
 │   │   ├── main.py           # Endpoints FastAPI, arranque y sincronización automática
 │   │   ├── espn.py           # Cliente de la API de ESPN (extracción)
 │   │   ├── ingesta.py        # ETL: transformación, carga, bitácora y tareas
 │   │   ├── consultas.py      # SQL de lectura para los endpoints
 │   │   ├── db.py             # Pool de conexiones a PostgreSQL
-│   │   └── config.py         # Variables de entorno
-│   └── scripts/
-│       ├── cargar_datos.py   # Carga desde la terminal (mismo ETL)
-│       └── snapshot.py       # Exporta y verifica la copia fija de los datos
+│   │   ├── config.py         # Variables de entorno
+│   │   └── ml/
+│   │       ├── datos.py            # Copia fija o base -> tabla canónica
+│   │       ├── validacion.py       # Esquemas de Pandera (errores y advertencias)
+│   │       ├── caracteristicas.py  # Características sin fuga de información (Elo, promedios, descanso)
+│   │       └── preparacion.py      # Pipeline completo y división temporal
+│   ├── scripts/
+│   │   ├── cargar_datos.py   # Carga desde la terminal (mismo ETL)
+│   │   ├── snapshot.py       # Exporta y verifica la copia fija de los datos
+│   │   └── preparar_datos.py # Reporte de validación y paridad copia fija vs base
+│   └── tests/                # Pruebas automáticas (pytest), incluida la prueba anti-fuga
 └── dash/                     # Contenedor Python-Dash
     ├── Dockerfile            # FROM python:3.12-slim + Gunicorn
     ├── requirements.txt
