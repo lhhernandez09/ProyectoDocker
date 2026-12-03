@@ -12,6 +12,10 @@ DB_PASSWORD = os.environ.get("DB_PASSWORD", "")
 # 0 desactiva la sincronización automática.
 SINCRONIZACION_MINUTOS = int(os.environ.get("SINCRONIZACION_MINUTOS", "60"))
 
+# Host de la API de ESPN. Desde finales de 2026, site.api.espn.com responde 403 (Akamai);
+# site.web.api.espn.com es el host que usan las páginas de ESPN y devuelve el mismo JSON.
+ESPN_URL_BASE = os.environ.get("ESPN_URL_BASE", "https://site.web.api.espn.com/apis").rstrip("/")
+
 # Pausa entre solicitudes a ESPN para no saturar el servicio.
 PAUSA_ENTRE_SOLICITUDES = float(os.environ.get("PAUSA_ENTRE_SOLICITUDES", "0.2"))
 

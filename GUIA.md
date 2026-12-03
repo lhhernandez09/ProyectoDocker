@@ -53,9 +53,9 @@ ESPN expone, sin autenticación, los mismos datos JSON que alimentan su sitio we
 
 | Endpoint | Qué devuelve | Uso en el proyecto |
 |---|---|---|
-| `GET https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams` | Los 30 equipos: id, abreviatura, nombre, colores, logo | Catálogo `equipos` |
-| `GET https://site.api.espn.com/apis/v2/sports/basketball/nba/standings?level=3` | Árbol liga → conferencias → divisiones → equipos | Catálogos `conferencias` y `divisiones` |
-| `GET https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=AAAAMMDD` | Todos los partidos de un día: estado, marcador, sede, asistencia, **box score por equipo** y **puntos por cuarto** | `partidos`, `estadisticas_equipo_partido`, `puntos_periodo` |
+| `GET https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba/teams` | Los 30 equipos: id, abreviatura, nombre, colores, logo | Catálogo `equipos` |
+| `GET https://site.web.api.espn.com/apis/v2/sports/basketball/nba/standings?level=3` | Árbol liga → conferencias → divisiones → equipos | Catálogos `conferencias` y `divisiones` |
+| `GET https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=AAAAMMDD` | Todos los partidos de un día: estado, marcador, sede, asistencia, **box score por equipo** y **puntos por cuarto** | `partidos`, `estadisticas_equipo_partido`, `puntos_periodo` |
 | `GET .../scoreboard?dates=AAAA` | Calendario de la temporada (días con partidos) | Saber qué días consultar al cargar una temporada |
 
 Fragmento real de la respuesta del scoreboard (simplificado):
@@ -88,6 +88,12 @@ en curso) y su respuesta es rica (marcador, cuartos, box score) en una sola soli
 cambiarla sin aviso. Durante el desarrollo comprobamos que **no acepta rangos de fechas**
 (`dates=20260101-20260131` responde 400), por eso el ETL consulta **un día a la vez** y hace una
 pausa de 0.2 s entre solicitudes para no saturar el servicio.
+
+**Cambio de host (diciembre 2026):** el host original `site.api.espn.com` empezó a responder
+`403 Access Denied` (bloqueo de Akamai, la CDN de ESPN) incluso desde un navegador. El mismo JSON se
+sirve en `site.web.api.espn.com`, que es el host que usan las páginas de ESPN, así que la API lo usa
+por defecto. Es configurable con la variable `ESPN_URL_BASE` en `.env`. Si ESPN bloquea un host, la
+ingesta se detiene sin reintentar y deja el mensaje "ESPN negó el acceso (403)" en la bitácora.
 
 ---
 
@@ -395,7 +401,7 @@ docker compose ps
 2. **Arquitectura (1 min).** Muestra el diagrama de la sección 4 y luego `docker compose ps` con los
    3 contenedores *healthy*.
 3. **API de ESPN (45 s).** Abre en el navegador
-   `https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=20260115`
+   `https://site.web.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=20260115`
    y señala marcador, cuartos y estadísticas en el JSON.
 4. **Obtención en vivo (1 min).** En el dashboard elige un rango (por ejemplo, la última semana de
    pretemporada) y pulsa **Obtener partidos**. Señala la barra de progreso y cómo se actualizan

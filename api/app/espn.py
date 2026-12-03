@@ -1,5 +1,7 @@
 """Cliente de la API pública de ESPN (fuente externa de datos).
 
+Host: config.ESPN_URL_BASE (por defecto https://site.web.api.espn.com/apis).
+
 Endpoints utilizados (no requieren API key):
   - /site/v2/sports/basketball/nba/teams                → equipos
   - /v2/sports/basketball/nba/standings?level=3         → conferencias y divisiones
@@ -15,7 +17,7 @@ from . import config
 
 log = logging.getLogger(__name__)
 
-URL_BASE = "https://site.api.espn.com/apis"
+URL_BASE = config.ESPN_URL_BASE
 LIGA = "sports/basketball/nba"
 
 _cliente = httpx.Client(
@@ -31,6 +33,12 @@ def _get(ruta: str, parametros: dict | None = None, intentos: int = 3) -> dict:
     for intento in range(1, intentos + 1):
         try:
             respuesta = _cliente.get(url, params=parametros)
+            if respuesta.status_code == 403:
+                # Bloqueo de la CDN de ESPN: reintentar no sirve, se informa claro y se detiene.
+                raise RuntimeError(
+                    f"ESPN negó el acceso (403) a {URL_BASE}. Revisa ESPN_URL_BASE en .env "
+                    "o vuelve a intentar más tarde."
+                )
             if respuesta.status_code < 500:
                 respuesta.raise_for_status()
                 return respuesta.json()

@@ -35,6 +35,7 @@ services:
       DB_USER: nba_user
       DB_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
       SINCRONIZACION_MINUTOS: ${SINCRONIZACION_MINUTOS:-60}
+      ESPN_URL_BASE: ${ESPN_URL_BASE:-https://site.web.api.espn.com/apis}
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
