@@ -1,0 +1,99 @@
+{
+  "version": "2026-12-01",
+  "corte": "2026-12-01",
+  "fuente": "ESPN, API pública no oficial (site.web.api.espn.com)",
+  "descripcion": "Partidos de la NBA con fecha (calendario de EE. UU.) menor o igual al corte, con box score por equipo y puntos por periodo.",
+  "temporadas": {
+    "2019": {
+      "partidos": 1393,
+      "completados": 1393,
+      "desde": "2018-09-28",
+      "hasta": "2019-06-13"
+    },
+    "2020": {
+      "partidos": 1235,
+      "completados": 1223,
+      "desde": "2019-09-30",
+      "hasta": "2020-10-11"
+    },
+    "2021": {
+      "partidos": 1253,
+      "completados": 1221,
+      "desde": "2020-12-11",
+      "hasta": "2021-07-20"
+    },
+    "2022": {
+      "partidos": 1401,
+      "completados": 1390,
+      "desde": "2021-10-03",
+      "hasta": "2022-06-16"
+    },
+    "2023": {
+      "partidos": 1392,
+      "completados": 1391,
+      "desde": "2022-09-30",
+      "hasta": "2023-06-12"
+    },
+    "2024": {
+      "partidos": 1395,
+      "completados": 1393,
+      "desde": "2023-10-05",
+      "hasta": "2024-06-17"
+    },
+    "2025": {
+      "partidos": 1403,
+      "completados": 1397,
+      "desde": "2024-10-04",
+      "hasta": "2025-06-22"
+    },
+    "2026": {
+      "partidos": 1401,
+      "completados": 1397,
+      "desde": "2025-10-02",
+      "hasta": "2026-06-13"
+    },
+    "2027": {
+      "partidos": 378,
+      "completados": 378,
+      "desde": "2026-10-03",
+      "hasta": "2026-12-01"
+    }
+  },
+  "tablas": {
+    "tipos_temporada": {
+      "archivo": "tipos_temporada.csv.gz",
+      "filas": 5,
+      "sha256": "fdce7050136b433b3d64dd30a939b363d2f8c0021efc0d23881aea0326b85039"
+    },
+    "conferencias": {
+      "archivo": "conferencias.csv.gz",
+      "filas": 2,
+      "sha256": "8a188ad91733ce9387a91a1291b5811fd16b94dac1bbd2c48660b249c5ffd0ed"
+    },
+    "divisiones": {
+      "archivo": "divisiones.csv.gz",
+      "filas": 6,
+      "sha256": "b32574e21304a55afa65bd279abe6e2932bf3cb56022e9b94160ded7dfdb9eb5"
+    },
+    "equipos": {
+      "archivo": "equipos.csv.gz",
+      "filas": 62,
+      "sha256": "fc22fe17470520abd5cb3f9f48d4ea1a96bf2597cdd8c4722ed74b918084defb"
+    },
+    "partidos": {
+      "archivo": "partidos.csv.gz",
+      "filas": 11251,
+      "sha256": "90f3ccad16a3f010618e570461cad08b7558cd7debff14693ca4edf005e2dfc5"
+    },
+    "estadisticas_equipo_partido": {
+      "archivo": "estadisticas_equipo_partido.csv.gz",
+      "filas": 22502,
+      "sha256": "807b6b80425f904ece15c675bc144151c7f3e9b767b5b24690fe42716f3d1fd0"
+    },
+    "puntos_periodo": {
+      "archivo": "puntos_periodo.csv.gz",
+      "filas": 90720,
+      "sha256": "bc4c5c150495944707c9859ed87d8c82865c34d01699d239a8dcfc4d258adf72"
+    }
+  }
+}

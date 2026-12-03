@@ -40,7 +40,8 @@ CUARTOS = {1: "1.er cuarto", 2: "2.º cuarto", 3: "3.er cuarto", 4: "4.º cuarto
 ESTADOS_PARTIDO = {"STATUS_POSTPONED": "Pospuesto", "STATUS_CANCELED": "Cancelado",
                    "STATUS_SUSPENDED": "Suspendido"}
 TIPOS_INGESTA = {"equipos": "Equipos", "partidos": "Rango de fechas",
-                 "temporada": "Temporada", "automatica": "Automática"}
+                 "temporada": "Temporada", "automatica": "Automática",
+                 "snapshot": "Copia fija"}
 
 sesion = requests.Session()
 
