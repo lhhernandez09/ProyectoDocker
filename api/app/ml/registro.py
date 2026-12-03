@@ -79,11 +79,15 @@ def grafica_calibracion(resultado: Resultado, min_partidos: int):
     return figura
 
 
-def _campeon(cliente: MlflowClient, nombre: str):
+def campeon_actual(nombre: str, cliente: MlflowClient | None = None):
+    """Versión del modelo con el alias champion, o None si no hay."""
+    cliente = cliente or MlflowClient()
     try:
         return cliente.get_model_version_by_alias(nombre, ALIAS_CAMPEON)
-    except MlflowException:
-        return None
+    except MlflowException as error:
+        if error.error_code in ("RESOURCE_DOES_NOT_EXIST", "INVALID_PARAMETER_VALUE"):
+            return None
+        raise
 
 
 def registrar(resultado: Resultado, prep: Preparacion, parametros: dict,
@@ -186,7 +190,7 @@ def _decidir_alias(resultado: Resultado, info, cfg: dict, run_id: str, experimen
                                   "cumple" if resultado.cumple_criterios else "no cumple")
     cliente.set_model_version_tag(nombre, version, "prueba_log_loss", f"{m['log_loss']:.4f}")
 
-    anterior = _campeon(cliente, nombre)
+    anterior = campeon_actual(nombre, cliente)
     if not resultado.cumple_criterios:
         decision = "no se promueve: no cumple los criterios de éxito"
     elif anterior is not None and not promover:

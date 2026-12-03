@@ -1,5 +1,12 @@
 name: nba-analytics
 
+# Imagen de la API: la usan el servicio api (sirve) y el servicio entrenamiento (entrena).
+x-imagen-api: &imagen-api
+  build:
+    context: ./api
+    target: produccion
+  image: nba-api:local
+
 services:
   # Contenedor BD: PostgreSQL con el esquema creado desde db/init
   db:
@@ -28,10 +35,7 @@ services:
 
   # Contenedor API-Ubuntu: FastAPI + ETL que consume la API de ESPN
   api:
-    build:
-      context: ./api
-      target: produccion
-    image: nba-api:local
+    <<: *imagen-api
     environment:
       DB_HOST: db
       DB_PORT: "5432"
@@ -39,6 +43,7 @@ services:
       DB_USER: nba_user
       DB_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
       SINCRONIZACION_MINUTOS: ${SINCRONIZACION_MINUTOS:-60}
+      DIAS_PROXIMOS: ${DIAS_PROXIMOS:-7}
       ESPN_URL_BASE: ${ESPN_URL_BASE:-https://site.web.api.espn.com/apis}
       MLFLOW_TRACKING_URI: http://mlflow:5000
       # Los enlaces que imprime MLflow usan http://mlflow:5000; los scripts muestran los de localhost.
@@ -76,6 +81,22 @@ services:
       retries: 12
       start_period: 20s
     restart: unless-stopped
+
+  # Entrena y registra el modelo si MLflow todavía no tiene un "champion" (primer arranque) y
+  # termina. En los siguientes arranques sale de inmediato. Bitácora: docker compose logs entrenamiento
+  entrenamiento:
+    <<: *imagen-api
+    command: ["python", "-m", "scripts.entrenar", "--si-falta-campeon"]
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MLFLOW_SUPPRESS_PRINTING_URL_TO_STDOUT: "true"
+      GIT_COMMIT: ${GIT_COMMIT:-desconocido}
+    volumes:
+      - ./data/snapshot:/datos/snapshot:ro
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    restart: "no"
 
   # Contenedor Python-Dash: dashboard que consulta la API
   dash:

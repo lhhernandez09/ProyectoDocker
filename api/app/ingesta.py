@@ -103,6 +103,9 @@ def marcar_interrumpidas():
 
 Tarea = Callable[[Progreso], None]
 _candado = threading.Lock()
+# Funciones que se ejecutan al terminar cada ingesta en segundo plano (por ejemplo, actualizar
+# las predicciones del modelo con los datos nuevos). Las registra main.py.
+al_terminar: list[Callable[[], None]] = []
 
 
 class IngestaEnCurso(Exception):
@@ -132,6 +135,8 @@ def lanzar_en_segundo_plano(tipo: str, parametros: dict, tarea: Tarea) -> int:
     def trabajo():
         try:
             _ejecutar(ingesta_id, tarea)
+            for funcion in al_terminar:
+                funcion()
         finally:
             _candado.release()
 
@@ -429,6 +434,7 @@ def tarea_temporada(temporada: int) -> Tarea:
 
 
 def tarea_recientes() -> Tarea:
-    """Ayer y hoy: suficiente para capturar resultados nuevos y partidos en vivo."""
+    """Ayer, hoy y los próximos días: resultados nuevos, partidos en vivo y el calendario que
+    necesita el modelo para predecir."""
     hoy = hoy_nba()
-    return tarea_rango(hoy - timedelta(days=1), hoy)
+    return tarea_rango(hoy - timedelta(days=1), hoy + timedelta(days=config.DIAS_PROXIMOS))

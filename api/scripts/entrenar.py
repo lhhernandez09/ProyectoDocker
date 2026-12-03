@@ -4,6 +4,7 @@ Ejemplos (desde la carpeta del proyecto):
   docker compose exec api python -m scripts.entrenar
   docker compose exec api python -m scripts.entrenar --sin-registro
   docker compose exec api python -m scripts.entrenar --promover
+  python -m scripts.entrenar --si-falta-campeon   (servicio "entrenamiento" de compose.yaml)
 
 Mismos datos (data/snapshot) + mismos parámetros (api/params.yaml) + mismo código = mismo modelo
 y mismas métricas. Los resultados quedan en MLflow: http://localhost:5001
@@ -55,8 +56,20 @@ def main() -> int:
     parser.add_argument("--promover", action="store_true",
                         help="Promueve el modelo a champion aunque ya exista uno "
                              "(solo si cumple los criterios de éxito)")
+    parser.add_argument("--si-falta-campeon", action="store_true",
+                        help="Solo entrena si MLflow no tiene un modelo champion (primer arranque)")
     argumentos = parser.parse_args()
     parametros = datos.cargar_parametros()
+
+    if argumentos.si_falta_campeon:
+        from app.ml.registro import ALIAS_CAMPEON, campeon_actual
+        nombre = parametros["entrenamiento"]["modelo_registrado"]
+        actual = campeon_actual(nombre)
+        if actual is not None:
+            print(f"MLflow ya tiene {nombre} versión {actual.version} como {ALIAS_CAMPEON}: "
+                  "no hace falta entrenar.")
+            return 0
+        print(f"MLflow no tiene un modelo {ALIAS_CAMPEON} de {nombre}: se entrena ahora.\n")
 
     try:
         prep = preparacion.desde_snapshot(parametros)
