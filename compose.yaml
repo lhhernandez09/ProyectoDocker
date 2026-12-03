@@ -48,6 +48,8 @@ services:
       MLFLOW_TRACKING_URI: http://mlflow:5000
       # Los enlaces que imprime MLflow usan http://mlflow:5000; los scripts muestran los de localhost.
       MLFLOW_SUPPRESS_PRINTING_URL_TO_STDOUT: "true"
+      # La imagen no trae git: que MLflow no lo busque al registrar los reportes de monitoreo.
+      GIT_PYTHON_REFRESH: quiet
     volumes:
       # Copia fija de los datos: fuente del entrenamiento (ver api/params.yaml)
       - ./data/snapshot:/datos/snapshot:ro

@@ -68,3 +68,25 @@ entrenamiento:
     log_loss_max: 0.687             # probabilidad constante
     accuracy_min: 0.666             # mejor récord previo
     calibracion_max_desviacion: 0.05
+
+monitoreo:
+  # Reportes diarios en MLflow (además del endpoint /monitoreo, que se calcula al consultarlo).
+  experimento: nba-gana-local-monitoreo
+  cada_horas: 24
+  # Partidos terminados necesarios antes de juzgar el rendimiento y la calibración.
+  min_partidos: 100
+  # Log loss en producción menos log loss en prueba (el modelo fue evaluado en 0.600).
+  rendimiento:
+    advertencia: 0.02
+    alerta: 0.05
+  # |z| de la prueba de calibración global (victorias locales observadas vs esperadas).
+  calibracion_z:
+    advertencia: 2
+    alerta: 3
+  # Population Stability Index por columna de entrada, contra el mismo tramo de temporada.
+  deriva_psi:
+    advertencia: 0.1
+    alerta: 0.25
+  intervalos_psi: 10
+  # Horas máximas desde la última ingesta completada (la sincronización corre cada hora).
+  frescura_horas: 6

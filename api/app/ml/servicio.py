@@ -32,6 +32,7 @@ class ModeloEnProduccion:
     descripcion: str
     metricas_prueba: dict
     etiquetas: dict
+    parametros: dict                # parámetros de la corrida de entrenamiento (params.yaml aplanado)
     cargado_en: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
     def resumen(self) -> dict:
@@ -71,6 +72,7 @@ def cargar_campeon(nombre: str) -> ModeloEnProduccion:
                          for clave, valor in corrida.data.metrics.items()
                          if clave.startswith("prueba_")},
         etiquetas={k: v for k, v in corrida.data.tags.items() if not k.startswith("mlflow.")},
+        parametros=dict(corrida.data.params),
     )
 
 

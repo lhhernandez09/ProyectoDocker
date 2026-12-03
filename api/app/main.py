@@ -2,7 +2,7 @@
 
 - Expone los datos almacenados en PostgreSQL para el dashboard (Dash).
 - Permite lanzar la obtención de datos desde la API de ESPN (ETL).
-- Sirve las predicciones del modelo en producción (champion de MLflow).
+- Sirve las predicciones del modelo en producción (champion de MLflow) y su monitoreo.
 - Documentación interactiva en /docs (Swagger UI).
 """
 import asyncio
@@ -15,7 +15,7 @@ from typing import Literal
 from fastapi import FastAPI, HTTPException, Query, status
 from pydantic import BaseModel, Field, model_validator
 
-from . import config, consultas, ingesta, predicciones
+from . import config, consultas, ingesta, monitoreo, predicciones
 from .db import consultar_uno, pool
 from .ml import datos
 from .ml.servicio import SinModelo
@@ -63,6 +63,7 @@ async def preparar_modelo():
             log.exception("No se pudo cargar el modelo. Nuevo intento en %s s", ESPERA_MODELO)
         await asyncio.sleep(ESPERA_MODELO)
     await asyncio.to_thread(predicciones.actualizar_sin_fallar)
+    await asyncio.to_thread(monitoreo.registrar_si_corresponde_sin_fallar)
 
 
 @asynccontextmanager
@@ -70,8 +71,10 @@ async def ciclo_de_vida(_: FastAPI):
     pool.open(wait=True, timeout=60)
     ingesta.marcar_interrumpidas()
     predicciones.asegurar_tabla()
-    # Después de cada ingesta, las predicciones se recalculan con los datos nuevos.
+    # Después de cada ingesta: recalcular las predicciones con los datos nuevos y, una vez al día,
+    # registrar el reporte de monitoreo en MLflow.
     ingesta.al_terminar.append(predicciones.actualizar_sin_fallar)
+    ingesta.al_terminar.append(monitoreo.registrar_si_corresponde_sin_fallar)
     tareas = [asyncio.create_task(preparar_modelo())]
     # En el primer arranque se descarga el catálogo de equipos.
     if consultar_uno("SELECT COUNT(*) AS n FROM equipos WHERE es_nba")["n"] == 0:
@@ -294,3 +297,27 @@ def rendimiento_predicciones(
     version = _version(version)
     return {"modelo": _nombre_modelo(), "version": version, "temporada": temporada,
             "por_origen": consultas.rendimiento_predicciones(_nombre_modelo(), version, temporada)}
+
+
+# ---------------------------------------------------------------------------
+# Monitoreo del modelo
+# ---------------------------------------------------------------------------
+
+@app.get("/monitoreo", tags=["Monitoreo"],
+         summary="Rendimiento, calibración, deriva de datos, frescura y cobertura del modelo")
+def ver_monitoreo():
+    try:
+        return monitoreo.a_json(monitoreo.reporte())
+    except SinModelo as error:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error))
+
+
+@app.post("/monitoreo/registrar", tags=["Monitoreo"],
+          summary="Calcula el reporte de monitoreo y lo guarda como corrida en MLflow")
+def registrar_monitoreo():
+    try:
+        reporte = monitoreo.reporte()
+        run_id = monitoreo.registrar(reporte, "manual")
+    except SinModelo as error:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error))
+    return {"run_id": run_id, "estado": reporte["estado"]}
