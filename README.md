@@ -29,11 +29,58 @@ docker compose ps
 | API + documentación Swagger | http://localhost:8000/docs |
 | PostgreSQL (pgAdmin/DBeaver, opcional) | `127.0.0.1:5433`, base `nba`, usuario `nba_user` |
 
-Al arrancar, la API descarga sola el catálogo de equipos. Para tener datos que graficar, en el
-dashboard pulsa **Cargar temporada** (2025-26 tarda ~1.5 min) o usa el script:
+En el primer arranque la base se llena sola con la **copia fija** de `data/snapshot` (temporadas
+2018-19 a 2026-27 hasta la fecha de corte), sin depender de ESPN. Después, la API sincroniza cada
+hora los partidos de ayer y hoy. Para traer otros días o temporadas, usa los botones del dashboard
+o el script:
 
 ```bash
-docker compose exec api python -m scripts.cargar_datos temporada 2026
+docker compose exec api python -m scripts.cargar_datos partidos --desde 2026-12-01 --hasta 2026-12-07
+```
+
+## Datos: copia fija versionada
+
+`data/snapshot/` guarda los datos con los que se analiza y entrena el modelo, para que cualquiera
+obtenga exactamente los mismos resultados aunque ESPN cambie o bloquee su API (es una API no oficial).
+
+| Archivo | Contenido |
+|---|---|
+| `*.csv.gz` | Una tabla por archivo (partidos, box score por equipo, puntos por periodo y catálogos) |
+| `SHA256SUMS` | Huella SHA-256 de cada archivo |
+| `MANIFEST.json` | Fecha de corte, filas por tabla y partidos por temporada |
+
+Al crear la base, `db/init/03-snapshot.sh` verifica las huellas antes de cargar nada: si un archivo
+fue alterado, la inicialización se detiene. Para verificarla a mano:
+
+```bash
+cd data/snapshot && shasum -a 256 -c SHA256SUMS
+```
+
+Para generar una copia nueva desde la base actual (la exportación es determinista: los mismos
+datos producen los mismos bytes):
+
+```bash
+docker compose run --rm --no-deps --user "$(id -u):$(id -g)" -v "$PWD/data/snapshot:/salida" api python -m scripts.snapshot exportar --corte 2026-12-01
+```
+
+La copia solo se carga en una base **vacía**. Si ya tenías el proyecto corriendo, `docker compose down -v`
+borra tu base y el siguiente `up` la crea de nuevo desde la copia.
+
+## Análisis exploratorio
+
+El notebook [`notebooks/01_eda.ipynb`](notebooks/01_eda.ipynb) revisa la calidad de los datos, la
+ventaja de localía, los modelos de referencia y la fuga de información. Corre en un contenedor
+opcional y solo lee la copia fija:
+
+```bash
+docker compose --profile eda up notebook
+```
+
+Abre el enlace `http://127.0.0.1:8888/lab?token=...` que aparece en la terminal. Para volver a
+ejecutarlo completo sin abrir JupyterLab:
+
+```bash
+docker compose --profile eda run --rm notebook jupyter nbconvert --to notebook --execute --inplace notebooks/01_eda.ipynb
 ```
 
 ## Detener

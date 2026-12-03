@@ -17,7 +17,7 @@ de lo que pide el entregable: problemática, API, arquitectura, base de datos y 
 | **Almacenamiento** | Contenedor `db`: **PostgreSQL 17** (8 tablas + 2 vistas analíticas) |
 | **Visualización** | Contenedor `dash`: **Python + Dash + Plotly**, servido con Gunicorn |
 | **Orquestación** | Docker Compose (`compose.yaml`), red interna y healthchecks |
-| **Datos de prueba** | Temporada 2025-26 completa: 1,401 partidos en ~1.5 minutos (230 solicitudes a ESPN) |
+| **Datos** | Copia fija versionada en `data/snapshot` (temporadas 2018-19 a 2026-27 hasta el corte), con huellas SHA-256. Se carga sola al crear la base |
 
 ### Cómo cumple cada criterio de la tarea
 
@@ -334,15 +334,24 @@ Cuando termina una ingesta, el dashboard se recarga solo con los datos nuevos.
 ## 9. Estructura de archivos
 
 ```
-TareaJP/
-├── compose.yaml              # Orquestación de los 3 contenedores
+ProyectoDocker/
+├── compose.yaml              # Orquestación: db, api, dash (+ notebook opcional, perfil "eda")
 ├── .env.example              # Plantilla de variables (copiar a .env)
 ├── README.md                 # Arranque rápido
 ├── GUIA.md                   # Esta guía
+├── data/
+│   └── snapshot/             # Copia fija de los datos: CSV gzip + SHA256SUMS + MANIFEST.json
+├── docs/
+│   └── 01-definicion-del-problema.md
+├── notebooks/                # Contenedor opcional de análisis exploratorio (JupyterLab)
+│   ├── Dockerfile
+│   ├── requirements.txt
+│   └── 01_eda.ipynb          # EDA: calidad de datos, localía, baselines, fuga de información
 ├── db/
 │   ├── init/
 │   │   ├── 01-esquema.sql    # Tablas, llaves, índices y catálogo de fases
-│   │   └── 02-vistas.sql     # v_resultados_equipo y v_clasificacion
+│   │   ├── 02-vistas.sql     # v_resultados_equipo y v_clasificacion
+│   │   └── 03-snapshot.sh    # Carga la copia fija en una base nueva (verifica SHA-256)
 │   └── consultas_demo.sql    # Consultas para mostrar en clase (no se ejecuta al iniciar)
 ├── api/                      # Contenedor API-Ubuntu
 │   ├── Dockerfile            # FROM ubuntu:24.04 + venv de Python
@@ -355,7 +364,8 @@ TareaJP/
 │   │   ├── db.py             # Pool de conexiones a PostgreSQL
 │   │   └── config.py         # Variables de entorno
 │   └── scripts/
-│       └── cargar_datos.py   # Carga desde la terminal (mismo ETL)
+│       ├── cargar_datos.py   # Carga desde la terminal (mismo ETL)
+│       └── snapshot.py       # Exporta y verifica la copia fija de los datos
 └── dash/                     # Contenedor Python-Dash
     ├── Dockerfile            # FROM python:3.12-slim + Gunicorn
     ├── requirements.txt
@@ -368,7 +378,7 @@ TareaJP/
 ## 10. Cómo ejecutarlo
 
 1. Abre Docker Desktop y espera a que diga que está corriendo.
-2. Abre una terminal en la carpeta del proyecto (`TareaJP`).
+2. Abre una terminal en la carpeta del proyecto (`ProyectoDocker`).
 3. Crea el archivo de variables:
 
 ```bash
@@ -387,10 +397,12 @@ docker compose up -d --build
 docker compose ps
 ```
 
-6. Abre http://localhost:8050 y pulsa **Cargar temporada** con 2025-26 seleccionada. En ~1.5 min tendrás 1,401 partidos.
+6. Abre http://localhost:8050. En el primer arranque la base ya trae la copia fija de
+   `data/snapshot` (temporadas 2018-19 a 2026-27 hasta la fecha de corte), así que no hace falta
+   cargar nada. La sincronización automática agrega los partidos nuevos cada hora.
 
-> **Consejo para la clase:** carga la temporada completa **antes** de la presentación. Durante la
-> demo usa el botón de **rango de fechas** (7 días tardan ~3 s) para mostrar el flujo en vivo.
+> **Consejo para la clase:** durante la demo usa el botón de **rango de fechas** (7 días tardan
+> ~3 s) para mostrar el flujo en vivo desde ESPN.
 
 ---
 
