@@ -194,6 +194,19 @@ Una marca verde en el commit indica que, en una máquina que nunca vio el proyec
 construyeron con exactamente las dependencias fijadas, las pruebas pasaron y el sistema completo
 reprodujo los resultados documentados.
 
+**Primera corrida** (push de esta etapa a `main`, 4 de diciembre de 2026): los dos trabajos en verde
+en 3 min 56 s. Fue también la primera construcción en amd64: el mismo `requirements.txt` generado
+en una Mac arm64 instaló sin cambios.
+
+| Paso | Duración |
+|---|---|
+| Construir las cinco imágenes | 1 min 17 s |
+| Pruebas automáticas (67) | 1 min 8 s |
+| Prueba de humo de punta a punta | 1 min 21 s |
+| Regenerar y comparar los `requirements.txt` (trabajo aparte) | 24 s |
+
+![Corrida de GitHub Actions](evidencias/ci.png)
+
 ## 7.7 Evidencia
 
 | Evidencia | Dónde |
@@ -202,7 +215,7 @@ reprodujo los resultados documentados.
 | Imágenes base por huella | `FROM` de cada `Dockerfile`; `image:` de `db` en `compose.yaml` |
 | Pruebas que pasan | `make pruebas` (salida en la sección 7.3) |
 | Pila completa reproducida desde cero | `make humo` (salida en la sección 7.4) |
-| Corridas de integración continua | Pestaña **Actions** del repositorio en GitHub |
+| Corridas de integración continua | Pestaña **Actions** del repositorio en GitHub; [captura de la primera](evidencias/ci.png) |
 
 ## 7.8 Limitaciones
 
