@@ -1,0 +1,53 @@
+# Integración continua: en cada push a main, en cada pull request y a mano (Actions > CI > Run).
+# Corre lo mismo que `make ci` en una computadora limpia: construye las imágenes con las
+# dependencias fijadas, corre las pruebas y levanta la pila completa con la copia fija de los datos.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pruebas-y-humo:
+    name: Pruebas y prueba de humo
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      # Acción fijada por su commit (la etiqueta v7.0.1 podría moverse; el commit no).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Claves de demostración (.env a partir de .env.example)
+        run: cp .env.example .env
+
+      - name: Construir todas las imágenes (instalación verificada por huella SHA-256)
+        run: docker compose --profile test --profile eda build
+
+      - name: Pruebas automáticas (pytest, sin red)
+        run: docker compose --profile test run --rm pruebas
+
+      - name: Prueba de humo de punta a punta
+        run: scripts/humo.sh
+        env:
+          CONSTRUIR: "0"
+
+  dependencias:
+    name: Archivos de dependencias al día
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Si alguien cambia un requirements.in sin regenerar el requirements.txt, aquí se nota.
+      - name: Regenerar los requirements.txt y compararlos con los del repositorio
+        run: |
+          make dependencias
+          git diff --exit-code -- '*requirements*.txt'
