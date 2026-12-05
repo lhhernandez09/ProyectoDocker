@@ -59,21 +59,21 @@ características.
 
 | Candidato | Log loss | Brier | Accuracy | ROC-AUC | Calibración* |
 |---|---|---|---|---|---|
-| **regresion_logistica[diferencias](C=1.0)** | **0.6079** | **0.2105** | 66.5% | **0.7234** | 4.1 |
-| regresion_logistica[diferencias](C=0.1) | 0.6081 | 0.2106 | 66.3% | 0.7233 | 3.7 |
-| regresion_logistica[diferencias](C=0.01) | 0.6087 | 0.2108 | 65.9% | 0.7230 | 3.3 |
-| regresion_logistica[todas](C=0.1) | 0.6104 | 0.2116 | 66.8% | 0.7210 | 5.8 |
-| regresion_logistica[todas](C=0.01) | 0.6105 | 0.2116 | 66.9% | 0.7210 | 6.0 |
-| regresion_logistica[todas](C=1.0) | 0.6108 | 0.2117 | 66.8% | 0.7203 | 5.9 |
-| gradient_boosting[diferencias](lr=0.05, prof=2) | 0.6109 | 0.2119 | 66.2% | 0.7206 | 4.4 |
-| gradient_boosting[diferencias](lr=0.03, prof=3) | 0.6111 | 0.2120 | 65.9% | 0.7203 | 4.5 |
-| gradient_boosting[diferencias](lr=0.03, prof=2) | 0.6115 | 0.2121 | 66.7% | 0.7201 | 6.2 |
-| elo[elo] | 0.6117 | 0.2123 | 65.5% | 0.7169 | 5.0 |
-| gradient_boosting[diferencias](lr=0.05, prof=3) | 0.6117 | 0.2123 | 65.6% | 0.7191 | 5.5 |
-| gradient_boosting[todas](lr=0.03, prof=2) | 0.6153 | 0.2136 | 65.8% | 0.7160 | 5.5 |
-| gradient_boosting[todas](lr=0.05, prof=2) | 0.6168 | 0.2144 | 65.3% | 0.7129 | 5.8 |
-| gradient_boosting[todas](lr=0.03, prof=3) | 0.6174 | 0.2144 | 66.5% | 0.7139 | 5.0 |
-| gradient_boosting[todas](lr=0.05, prof=3) | 0.6207 | 0.2157 | 66.2% | 0.7099 | 6.0 |
+| **`regresion_logistica[diferencias](C=1.0)`** | **0.6079** | **0.2105** | 66.5% | **0.7234** | 4.1 |
+| `regresion_logistica[diferencias](C=0.1)` | 0.6081 | 0.2106 | 66.3% | 0.7233 | 3.7 |
+| `regresion_logistica[diferencias](C=0.01)` | 0.6087 | 0.2108 | 65.9% | 0.7230 | 3.3 |
+| `regresion_logistica[todas](C=0.1)` | 0.6104 | 0.2116 | 66.8% | 0.7210 | 5.8 |
+| `regresion_logistica[todas](C=0.01)` | 0.6105 | 0.2116 | 66.9% | 0.7210 | 6.0 |
+| `regresion_logistica[todas](C=1.0)` | 0.6108 | 0.2117 | 66.8% | 0.7203 | 5.9 |
+| `gradient_boosting[diferencias](lr=0.05, prof=2)` | 0.6109 | 0.2119 | 66.2% | 0.7206 | 4.4 |
+| `gradient_boosting[diferencias](lr=0.03, prof=3)` | 0.6111 | 0.2120 | 65.9% | 0.7203 | 4.5 |
+| `gradient_boosting[diferencias](lr=0.03, prof=2)` | 0.6115 | 0.2121 | 66.7% | 0.7201 | 6.2 |
+| `elo[elo]` | 0.6117 | 0.2123 | 65.5% | 0.7169 | 5.0 |
+| `gradient_boosting[diferencias](lr=0.05, prof=3)` | 0.6117 | 0.2123 | 65.6% | 0.7191 | 5.5 |
+| `gradient_boosting[todas](lr=0.03, prof=2)` | 0.6153 | 0.2136 | 65.8% | 0.7160 | 5.5 |
+| `gradient_boosting[todas](lr=0.05, prof=2)` | 0.6168 | 0.2144 | 65.3% | 0.7129 | 5.8 |
+| `gradient_boosting[todas](lr=0.03, prof=3)` | 0.6174 | 0.2144 | 66.5% | 0.7139 | 5.0 |
+| `gradient_boosting[todas](lr=0.05, prof=3)` | 0.6207 | 0.2157 | 66.2% | 0.7099 | 6.0 |
 
 \* Desviación máxima de la curva de calibración, en puntos porcentuales, en intervalos con al
 menos 50 partidos.
