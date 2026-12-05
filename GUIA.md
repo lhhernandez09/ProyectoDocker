@@ -1,9 +1,12 @@
 # Guía del proyecto: NBA Analytics
 
-Prototipo de visualización de datos con **Docker, API y bases de datos**. Primera versión (v1.0).
+Guía técnica del sistema. Nació como prototipo de visualización de datos con **Docker, API y bases
+de datos** (v1.0) y se amplió con el ciclo completo de MLOps: un modelo que estima la probabilidad
+de que gane el equipo local, registrado en MLflow, servido por la API, monitoreado y reentrenado.
 
-Esta guía explica qué se construyó, por qué y cómo presentarlo. Las secciones 2 a 6 siguen el orden
-de lo que pide el entregable: problemática, API, arquitectura, base de datos y demostración.
+Esta guía explica la infraestructura (problemática, API de ESPN, arquitectura, base de datos, API REST
+y dashboard) y cómo presentarla. El modelo y sus evidencias están en el [README](README.md), en
+[`docs/MLOPS.md`](docs/MLOPS.md) (índice por etapa) y en `docs/01` a `docs/07`.
 
 ---
 
@@ -386,6 +389,8 @@ ProyectoDocker/
 │   ├── 05-monitoreo.md
 │   ├── 06-reentrenamiento.md
 │   ├── 07-automatizacion.md
+│   ├── MLOPS.md              # Índice para evaluar: etapa → implementación → archivos → evidencia
+│   ├── evidencias/           # Capturas del dashboard, Swagger, MLflow y GitHub Actions
 │   └── img/                  # Gráficas citadas en los documentos
 ├── notebooks/                # Contenedor opcional de análisis exploratorio (JupyterLab)
 │   ├── Dockerfile
@@ -482,7 +487,31 @@ docker compose ps
 
 ---
 
-## 11. Guion sugerido para la demostración (5-7 min)
+## 11. Guion sugerido para la demostración
+
+### 11.1 Proyecto final: el ciclo de MLOps (8-10 min)
+
+1. **Problema (1 min).** "Antes de cada partido, ¿qué probabilidad tiene de ganar el local?". Métrica
+   principal log loss; referencias: el mejor récord previo acierta 66.6% y la probabilidad constante
+   da 0.687 (docs/01).
+2. **Reproducibilidad (1 min).** Muestra `docker compose ps -a`: con un solo `up`, la base cargó la
+   copia fija y `entrenamiento` registró el modelo (`Exited (0)`). Menciona la corrida en verde de
+   GitHub Actions (`docs/evidencias/ci.png`).
+3. **Datos sin fuga (1 min).** Explica que cada característica se calcula *antes* del partido y
+   muestra la prueba que lo vigila (docs/02, sección 2.4).
+4. **Experimentos y registro (2 min).** En MLflow (http://localhost:5001): experimento
+   `nba-gana-local`, corrida con métricas, parámetros, huellas de datos y código; registro de
+   modelos con las versiones y el alias `champion`.
+5. **Despliegue (1 min).** Dashboard, sección *Predicciones del modelo*; en Swagger, `GET /modelo`
+   y `GET /predicciones?cuales=proximas`.
+6. **Monitoreo y reentrenamiento (2 min).** Sección *Monitoreo*: qué revisa cada chequeo. Con la
+   versión 1 hubo alerta por deriva (docs/05); el reentrenamiento automático entrenó un challenger
+   con una temporada más y lo promovió al predecir mejor los mismos 325 partidos (sección
+   *Reentrenamiento*, historial de intentos). Opcional: pulsa **Reentrenar ahora** y muestra que la
+   decisión es "sin temporada nueva".
+7. **Cierre (30 s).** `make humo` reproduce todo desde cero en menos de un minuto (docs/07).
+
+### 11.2 Infraestructura de datos (5-7 min)
 
 1. **Problemática (30 s).** "Los datos de la NBA están dispersos y solo muestran el día; quiero un
    histórico consultable y comparativo."

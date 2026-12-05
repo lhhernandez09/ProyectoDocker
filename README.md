@@ -1,226 +1,256 @@
-# NBA Analytics: Docker + FastAPI + PostgreSQL + Dash
+# NBA: probabilidad de victoria local con MLOps
 
-Prototipo que **obtiene** partidos de la NBA desde la API pública de ESPN, los **almacena** en
-PostgreSQL, los **visualiza** en un dashboard de Dash y **predice** la probabilidad de que gane el
-equipo local con un modelo registrado en MLflow. Corre en 4 contenedores Docker, más uno que
-entrena el modelo en el primer arranque.
+Antes de cada partido de la NBA, el sistema estima la **probabilidad de que gane el equipo local**.
+Obtiene los partidos de la API pública de ESPN, los guarda en PostgreSQL, entrena y registra el
+modelo en MLflow, lo sirve con FastAPI y muestra las predicciones en un dashboard de Dash. Además
+vigila el modelo en producción y, cuando detecta un cambio, entrena uno nuevo que solo lo reemplaza
+si predice mejor. Todo corre en Docker Compose y se reproduce desde cero con un comando.
+
+Proyecto final de *Ciencia de Datos y sus Metodologías*.
+
+**Artículo en Medium:** _pendiente_
+
+## Resultados
+
+| | Valor |
+|---|---|
+| Modelo | Regresión logística con 16 características sin fuga de información (rating Elo, promedios de los últimos 10 partidos, descanso) |
+| Prueba (temporada 2025-26, 1,322 partidos) | Log loss **0.6000**, acierto **68.4%**, calibración dentro de 4.3 puntos. Cumple los tres criterios de éxito fijados antes de entrenar |
+| Modelos de referencia | Siempre gana el local 55.5%; mejor récord previo 66.6%; probabilidad constante log loss 0.687 |
+| Producción (temporada 2026-27) | El monitoreo detectó deriva en las entradas; el reentrenamiento automático promovió un *challenger* con log loss 0.6250 contra 0.6266 en los mismos 325 partidos |
+
+## Etapas de MLOps
+
+[`docs/MLOPS.md`](docs/MLOPS.md) es el índice para evaluar el proyecto: por cada etapa, qué se hizo,
+en qué archivos está, cómo comprobarlo y la evidencia (capturas, resultados y pruebas).
+
+| Etapa | Implementación | Detalle |
+|---|---|---|
+| Definición del problema | Métricas, modelos de referencia y criterios de éxito | [docs/01](docs/01-definicion-del-problema.md) |
+| Datos | ETL de ESPN; copia fija versionada con huellas SHA-256; EDA en Jupyter | [docs/01](docs/01-definicion-del-problema.md), [notebook](notebooks/01_eda.ipynb) |
+| Validación y características | Pandera; características calculadas solo con partidos anteriores | [docs/02](docs/02-validacion-y-caracteristicas.md) |
+| Entrenamiento, evaluación y registro | 15 candidatos, selección en validación, una evaluación en prueba, MLflow | [docs/03](docs/03-entrenamiento-y-evaluacion.md) |
+| Despliegue | La API sirve el modelo `champion` y guarda cada predicción | [docs/04](docs/04-despliegue.md) |
+| Monitoreo | Rendimiento, calibración, deriva (PSI), frescura y cobertura | [docs/05](docs/05-monitoreo.md) |
+| Reentrenamiento | Champion/challenger automático ante una alerta, reversible | [docs/06](docs/06-reentrenamiento.md) |
+| Reproducibilidad y automatización | Dependencias con huella, 67 pruebas, prueba de humo, `Makefile`, GitHub Actions | [docs/07](docs/07-automatizacion.md) |
+
+## Arquitectura
 
 ```
-API de ESPN ──► api (FastAPI · Ubuntu) ──► db (PostgreSQL) ◄── api ◄── dash (Python-Dash) ◄── navegador
-                    ▲ modelo champion
-entrenamiento ──► mlflow (experimentos y registro de modelos)
+navegador ──► dash (Dash) ──► api (FastAPI, Ubuntu 24.04) ──► db (PostgreSQL 17)
+                                │   ▲                           ▲
+    API de ESPN ◄── cada hora ──┘   │ modelo champion           └── data/snapshot (primer arranque)
+                                    │
+                             mlflow (experimentos y registro) ◄── entrenamiento (primer arranque)
+                                    ▲
+                                    └── monitoreo diario y reentrenamiento (los lanza la API)
 ```
 
-## Arranque rápido
+| Servicio | Imagen | Función |
+|---|---|---|
+| `db` | `postgres:17` | Partidos, estadísticas, bitácora del ETL y bitácora de predicciones |
+| `api` | `nba-api:local` (Ubuntu 24.04) | ETL de ESPN, API REST, predicciones, monitoreo y reentrenamiento |
+| `mlflow` | `nba-mlflow:local` | Experimentos, artefactos y registro de modelos (alias `champion`) |
+| `entrenamiento` | `nba-api:local` | Entrena y registra el primer modelo si no existe; después termina |
+| `dash` | `nba-dash:local` | Dashboard; todo lo pide a la API |
+| `notebook`, `pruebas` | opcionales | JupyterLab con el EDA y las pruebas automáticas |
 
-Requisitos: Docker Desktop iniciado (o Docker Engine con Compose v2) e Internet.
+Entrenamiento y servicio usan **la misma imagen**: las características se calculan con el mismo
+código y las mismas versiones de las librerías.
+
+## Requisitos
+
+- Docker Desktop (o Docker Engine con Compose v2.24 o posterior), iniciado.
+- Unos 4 GB de disco para las imágenes (6 GB con las opcionales).
+- Puertos libres en `127.0.0.1`: 8050, 8000, 5001 y 5433.
+- Internet para construir las imágenes (Docker Hub y PyPI). Para correr no hace falta: los datos
+  vienen en el repositorio y ESPN solo se usa para traer partidos nuevos.
+- Opcional: `make` (viene con macOS y Linux) para usar los atajos.
+
+## Instalación y ejecución
+
+```bash
+git clone https://github.com/lhhernandez09/ProyectoDocker.git
+```
+
+```bash
+cd ProyectoDocker
+```
 
 ```bash
 cp .env.example .env
 ```
 
+(En PowerShell de Windows: `Copy-Item .env.example .env`.)
+
 ```bash
 docker compose up -d --build
 ```
 
-```bash
-docker compose ps
-```
+La primera construcción tarda unos minutos. Después:
 
-Con `make` (macOS y Linux), `make up` hace los dos primeros pasos y `make` lista los demás atajos.
+1. `db` crea el esquema y carga la copia fija de `data/snapshot` (temporadas 2018-19 a 2026-27 hasta
+   el 1 de diciembre de 2026), tras verificar sus huellas SHA-256.
+2. `entrenamiento` entrena el modelo con esa copia, lo registra en MLflow como versión 1 con el
+   alias `champion` y termina.
+3. `api` carga el `champion`, calcula las predicciones y empieza a sincronizar con ESPN cada hora.
+
+Alrededor de un minuto después de `up`, todo está listo:
 
 | Servicio | URL |
 |---|---|
-| Dashboard (Dash) | http://localhost:8050 |
-| API + documentación Swagger | http://localhost:8000/docs |
-| MLflow (experimentos y modelos) | http://localhost:5001 |
-| PostgreSQL (pgAdmin/DBeaver, opcional) | `127.0.0.1:5433`, base `nba`, usuario `nba_user` |
-
-En el primer arranque la base se llena sola con la **copia fija** de `data/snapshot` (temporadas
-2018-19 a 2026-27 hasta la fecha de corte), sin depender de ESPN, y el servicio `entrenamiento`
-entrena y registra el modelo. Alrededor de un minuto después, el dashboard muestra las
-predicciones. La API sincroniza al arrancar y cada hora los partidos de ayer, hoy y los próximos
-7 días. Para traer otros días o temporadas, usa los botones del dashboard o el script:
+| Dashboard | http://localhost:8050 |
+| API y documentación Swagger | http://localhost:8000/docs |
+| MLflow | http://localhost:5001 |
+| PostgreSQL (opcional, pgAdmin o DBeaver) | `127.0.0.1:5433`, base `nba`, usuario `nba_user` |
 
 ```bash
-docker compose exec api python -m scripts.cargar_datos partidos --desde 2026-12-01 --hasta 2026-12-07
+docker compose ps -a
 ```
 
-## Datos: copia fija versionada
+`db`, `mlflow` y `api` deben aparecer como `healthy` y `entrenamiento` como `Exited (0)`.
 
-`data/snapshot/` guarda los datos con los que se analiza y entrena el modelo, para que cualquiera
-obtenga exactamente los mismos resultados aunque ESPN cambie o bloquee su API (es una API no oficial).
+Con `make`, `make up` hace los dos últimos pasos y `make` lista los demás atajos.
 
-| Archivo | Contenido |
-|---|---|
-| `*.csv.gz` | Una tabla por archivo (partidos, box score por equipo, puntos por periodo y catálogos) |
-| `SHA256SUMS` | Huella SHA-256 de cada archivo |
-| `MANIFEST.json` | Fecha de corte, filas por tabla y partidos por temporada |
+### Configuración
 
-Al crear la base, `db/init/03-snapshot.sh` verifica las huellas antes de cargar nada: si un archivo
-fue alterado, la inicialización se detiene. Para verificarla a mano:
+`.env` (copiado de `.env.example`, no se sube al repositorio):
 
-```bash
-cd data/snapshot && shasum -a 256 -c SHA256SUMS
-```
+| Variable | Por omisión | Qué controla |
+|---|---|---|
+| `POSTGRES_PASSWORD` | clave de demostración | Contraseña de la base. Cámbiala **antes** del primer arranque |
+| `SINCRONIZACION_MINUTOS` | 60 | Minutos entre sincronizaciones con ESPN; 0 la desactiva |
+| `DIAS_PROXIMOS` | 7 | Días de calendario que se descargan para predecir |
+| `ESPN_URL_BASE` | `https://site.web.api.espn.com/apis` | Host de la API de ESPN |
+| `ZONA_HORARIA` | `America/Mexico_City` | Zona horaria del dashboard |
 
-Para generar una copia nueva desde la base actual (la exportación es determinista: los mismos
-datos producen los mismos bytes):
+El experimento se configura en [`api/params.yaml`](api/params.yaml): población, división
+temporal, parámetros del Elo, candidatos, criterios de éxito, umbrales de monitoreo y regla de
+promoción.
 
-```bash
-docker compose run --rm --no-deps --user "$(id -u):$(id -g)" -v "$PWD/data/snapshot:/salida" api python -m scripts.snapshot exportar --corte 2026-12-01
-```
+## Reproducir los resultados
 
-La copia solo se carga en una base **vacía**. Si ya tenías el proyecto corriendo, `docker compose down -v`
-borra tu base y el siguiente `up` la crea de nuevo desde la copia.
-
-## Análisis exploratorio
-
-El notebook [`notebooks/01_eda.ipynb`](notebooks/01_eda.ipynb) revisa la calidad de los datos, la
-ventaja de localía, los modelos de referencia y la fuga de información. Corre en un contenedor
-opcional y solo lee la copia fija:
-
-```bash
-docker compose --profile eda up notebook
-```
-
-Abre el enlace `http://127.0.0.1:8888/lab?token=...` que aparece en la terminal. Para volver a
-ejecutarlo completo sin abrir JupyterLab:
-
-```bash
-docker compose --profile eda run --rm notebook jupyter nbconvert --to notebook --execute --inplace notebooks/01_eda.ipynb
-```
-
-## Validación de datos y características
-
-El código de [`api/app/ml/`](api/app/ml) valida los datos con Pandera y construye las
-características del modelo usando solo partidos anteriores a cada partido (sin fuga de
-información). Los parámetros viven en [`api/params.yaml`](api/params.yaml) y el detalle está en
-[`docs/02-validacion-y-caracteristicas.md`](docs/02-validacion-y-caracteristicas.md).
-
-Reporte de validación y de características:
-
-```bash
-docker compose exec api python -m scripts.preparar_datos
-```
-
-Comprobar que las características calculadas desde la base (producción) coinciden con las de la
-copia fija (entrenamiento):
-
-```bash
-docker compose exec api python -m scripts.preparar_datos --paridad
-```
-
-Pruebas automáticas (validación, características sin fuga, entrenamiento, registro, servicio,
-monitoreo y reentrenamiento del modelo):
-
-```bash
-docker compose --profile test run --rm pruebas
-```
-
-## Entrenamiento y registro del modelo
-
-[`scripts/entrenar.py`](api/scripts/entrenar.py) entrena 15 candidatos, elige el mejor con la
-temporada de validación, lo evalúa una vez con la de prueba y registra todo en MLflow. El modelo
-recibe el alias `champion` solo si cumple los criterios de éxito. Detalle y resultados en
-[`docs/03-entrenamiento-y-evaluacion.md`](docs/03-entrenamiento-y-evaluacion.md).
-
-```bash
-docker compose exec api python -m scripts.entrenar
-```
-
-Con los mismos datos y parámetros se obtiene el mismo modelo y las mismas métricas. Para guardar
-también el commit de Git en la corrida:
-
-```bash
-docker compose exec -e GIT_COMMIT="$(git rev-parse --short HEAD)" api python -m scripts.entrenar
-```
-
-Los resultados quedan en http://localhost:5001 (volumen `mlflow_datos`).
-
-## Predicciones del modelo en producción
-
-La API carga de MLflow el modelo con el alias `champion` y predice el próximo partido de cada
-equipo con las características calculadas desde la base. Las predicciones se recalculan después
-de cada ingesta, se guardan en la tabla `predicciones` y se muestran en el dashboard (sección
-*Predicciones del modelo*). Detalle en [`docs/04-despliegue.md`](docs/04-despliegue.md).
-
-| Endpoint | Qué devuelve |
-|---|---|
-| `GET /modelo` | Versión en producción, métricas de prueba y estado |
-| `GET /predicciones?cuales=proximas` | Próximos partidos con su probabilidad (`terminadas`: con resultado y acierto) |
-| `GET /predicciones/rendimiento?temporada=2027` | Acierto y log loss de los partidos ya jugados |
-| `POST /modelo/recargar` | Vuelve a cargar el `champion` después de promover otra versión |
-
-```bash
-curl -s "http://localhost:8000/predicciones?cuales=proximas"
-```
-
-## Monitoreo del modelo
-
-Compara el rendimiento en la temporada en curso con el de la evaluación, revisa la calibración y
-mide con PSI si cambiaron las entradas del modelo frente al mismo tramo de las temporadas de
-entrenamiento. También vigila que los datos estén al día y que todos los partidos terminados
-tengan predicción. La API guarda un reporte diario en MLflow (experimento
-`nba-gana-local-monitoreo`) y el dashboard lo muestra en *Monitoreo del modelo*. Detalle y
-resultados en [`docs/05-monitoreo.md`](docs/05-monitoreo.md).
-
-```bash
-docker compose exec api python -m scripts.monitorear
-```
-
-| Endpoint | Qué devuelve |
-|---|---|
-| `GET /monitoreo` | Estado general, chequeos, deriva por entrada y rendimiento por semana |
-| `POST /monitoreo/registrar` | Guarda el reporte actual como corrida de MLflow |
-
-## Reentrenamiento (champion/challenger)
-
-Cuando el monitoreo da alerta (como máximo una vez por semana), o a pedido, la API exporta de la
-base una copia fija de los datos y entrena un *challenger* con una temporada más. Luego lo compara
-con el *champion* en los mismos partidos de la temporada en curso y lo promueve solo si predice
-mejor. La API carga el modelo nuevo de inmediato. La copia de datos, la comparación partido por
-partido y la decisión quedan en MLflow (experimento `nba-gana-local-reentrenamiento`). Detalle y
-resultados en [`docs/06-reentrenamiento.md`](docs/06-reentrenamiento.md).
-
-```bash
-docker compose exec api python -m scripts.reentrenar
-```
-
-Regresar a una versión anterior:
-
-```bash
-docker compose exec api python -m scripts.promover 1 --motivo "reversión"
-```
-
-| Endpoint | Qué hace |
-|---|---|
-| `POST /reentrenamiento` | Lanza un reentrenamiento en segundo plano |
-| `GET /reentrenamiento` | Reentrenamiento en curso, último resultado e historial de intentos |
-
-## Reproducibilidad y automatización
-
-Cada imagen instala versiones exactas verificadas por huella SHA-256 (`requirements.txt`, generado
-de `requirements.in` con pip-tools) sobre una imagen base fijada por su huella. Las pruebas fijan
-los resultados documentados, y una prueba de humo levanta toda la pila desde cero en un proyecto
-aparte y comprueba que reproduce el modelo, las predicciones y el reentrenamiento. GitHub Actions
-corre ambas en cada push a `main` y en cada pull request. Detalle en
-[`docs/07-automatizacion.md`](docs/07-automatizacion.md).
+Las pruebas automáticas (sin red, en su propio contenedor) incluyen las que fijan los números de
+la documentación:
 
 ```bash
 make pruebas
 ```
 
+La prueba de humo levanta toda la pila desde cero en un proyecto aparte (sin tocar la que esté
+corriendo ni a ESPN) y comprueba el modelo (log loss 0.6000), las predicciones de producción (0.6266
+en 311 partidos), el reentrenamiento (0.6253, promovido) y el dashboard. Al terminar borra todo:
+
 ```bash
 make humo
 ```
 
+Sin `make`: `docker compose --profile test run --rm pruebas` y `scripts/humo.sh`. GitHub Actions
+corre ambas en cada push a `main` ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
+
+Repetir el entrenamiento y ver sus métricas sin registrarlo:
+
+```bash
+docker compose exec api python -m scripts.entrenar --sin-registro
+```
+
+Mismos datos (`data/snapshot`), mismos parámetros (`api/params.yaml`), mismo código y mismas
+dependencias (`requirements.txt` con huellas) dan el mismo modelo y las mismas métricas.
+
+## Uso
+
+### Dashboard
+
+Muestra los partidos y estadísticas por equipo, y tres secciones del modelo: **Predicciones**
+(próximos partidos y acierto de los ya jugados), **Monitoreo** (estado de cada chequeo, log loss por
+semana y deriva) y **Reentrenamiento** (botón para lanzarlo, última comparación e historial).
+Desde el dashboard también se pueden traer partidos de ESPN por fechas o temporadas.
+
+### API
+
+| Endpoint | Qué hace |
+|---|---|
+| `GET /modelo` | Modelo en producción: versión, métricas de prueba y estado |
+| `GET /predicciones?cuales=proximas` | Próximos partidos con su probabilidad (`terminadas`: con resultado y acierto) |
+| `GET /predicciones/rendimiento?temporada=2027` | Acierto y log loss de los partidos ya jugados |
+| `GET /monitoreo` | Estado general, chequeos, deriva por entrada y rendimiento por semana |
+| `POST /reentrenamiento` | Entrena un *challenger* y lo compara con el `champion` (en segundo plano) |
+| `GET /reentrenamiento` | Reentrenamiento en curso, último resultado e historial |
+| `POST /ingestas/partidos` | Trae de ESPN los partidos de un rango de fechas |
+
+La lista completa, con ejemplos, está en Swagger: http://localhost:8000/docs.
+
+### Scripts del modelo
+
 | Comando | Qué hace |
 |---|---|
-| `make ci` | Pruebas y prueba de humo, como GitHub Actions |
-| `make entrenar`, `make monitorear`, `make reentrenar` | Los scripts del modelo sobre la pila levantada |
-| `make promover VERSION=1 MOTIVO="reversión"` | Mueve el alias `champion` |
+| `make entrenar` | Entrena con la copia fija y registra en MLflow, con el commit actual |
+| `make monitorear` | Reporte de monitoreo en la terminal (`ARGS=--registrar` lo guarda en MLflow) |
+| `make reentrenar` | Challenger contra champion con los datos de la base |
+| `make promover VERSION=1 MOTIVO="reversión"` | Mueve el alias `champion` a otra versión (reversión) |
+| `make eda` | JupyterLab con el análisis exploratorio en http://localhost:8888 |
+| `make verificar-copia` | Verifica las huellas y filas de la copia fija |
 | `make dependencias` | Regenera los `requirements.txt` después de editar un `requirements.in` |
+
+Los cuatro primeros equivalen a `docker compose exec api python -m scripts.<nombre>`; ver el
+[`Makefile`](Makefile).
+
+## Datos
+
+[`data/snapshot/`](data/snapshot) guarda la copia fija con la que se analiza y entrena el modelo,
+para obtener los mismos resultados aunque ESPN cambie o bloquee su API (es una API no oficial).
+
+| Archivo | Contenido |
+|---|---|
+| `*.csv.gz` | Una tabla por archivo: partidos, box score por equipo, puntos por periodo y catálogos |
+| `SHA256SUMS` | Huella SHA-256 de cada archivo |
+| `MANIFEST.json` | Fecha de corte, filas por tabla y partidos por temporada |
+
+Solo se carga en una base **vacía**. Para empezar de cero (borra la base y el registro de MLflow):
+
+```bash
+docker compose down -v
+```
+
+Generar una copia nueva desde la base actual (la exportación es determinista):
+
+```bash
+docker compose run --rm --no-deps --user "$(id -u):$(id -g)" -v "$PWD/data/snapshot:/salida" api python -m scripts.snapshot exportar --corte 2026-12-01
+```
+
+Los datos son resultados y estadísticas públicas de partidos por equipo; no incluyen datos
+personales. El repositorio no contiene credenciales: `.env` está excluido y `.env.example` solo trae
+claves de demostración para uso local.
+
+## Estructura
+
+```
+├── api/             FastAPI, ETL, código del modelo (app/ml), scripts, pruebas y params.yaml
+├── dash/            Dashboard
+├── db/init/         Esquema, vistas y carga de la copia fija
+├── mlflow/          Servidor de MLflow
+├── notebooks/       Análisis exploratorio
+├── data/snapshot/   Copia fija de los datos
+├── docs/            Documentación por etapa, MLOPS.md, evidencias e imágenes
+├── scripts/humo.sh  Prueba de punta a punta
+├── compose.yaml     Orquestación (compose.humo.yaml: ajustes de la prueba de humo)
+├── Makefile         Atajos
+└── .github/         Integración continua
+```
+
+La [`GUIA.md`](GUIA.md) describe a detalle la arquitectura, la base de datos, la API y el
+dashboard, con un guion para la demostración.
+
+## Limitaciones
+
+- El modelo no usa datos de jugadores (lesiones, descansos de estrellas, rotaciones), que deciden
+  muchos partidos. Con estos datos se espera un acierto de alrededor de 65-70%.
+- ESPN es una API no oficial: puede cambiar de formato o bloquear el acceso. La copia fija
+  garantiza la reproducibilidad, pero la sincronización en vivo depende de ella.
+- La unidad de reentrenamiento es la temporada: el siguiente reentrenamiento útil será cuando
+  2027-28 tenga suficientes partidos.
+- Detalle por etapa en la sección de limitaciones de cada documento de `docs/`.
 
 ## Detener
 
@@ -228,5 +258,4 @@ make humo
 docker compose down
 ```
 
-`down` conserva los datos (volúmenes `pg_data` y `mlflow_datos`). `docker compose down -v` borra
-también la base y el registro de MLflow.
+`down` conserva los datos (volúmenes `pg_data` y `mlflow_datos`); `down -v` los borra.
