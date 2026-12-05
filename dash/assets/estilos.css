@@ -185,6 +185,12 @@ main { display: flex; flex-direction: column; gap: 16px; }
 .chequeo-cabecera { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .chequeo-nombre { font-size: 13px; font-weight: 600; color: var(--tinta); }
 .chequeo-detalle { margin: 6px 0 0; font-size: 12px; color: var(--tinta-2); overflow-wrap: anywhere; }
+.chip.neutro { background: var(--plano); color: var(--tinta-2); box-shadow: inset 0 0 0 1px var(--rejilla); }
+.acciones-reentrenamiento { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+.acciones-reentrenamiento .mensaje { margin: 0; }
+.titulo-seccion { margin: 16px 0 6px; font-size: 14px; }
+.chequeo-detalle + .estado-general { margin-top: 14px; }
+.chequeo-detalle + .kpis { margin-top: 12px; }
 .detalles { margin-top: 8px; font-size: 13px; }
 .detalles summary { cursor: pointer; color: var(--tinta-2); font-weight: 600; }
 .detalles[open] summary { margin-bottom: 8px; }

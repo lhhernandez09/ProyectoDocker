@@ -219,6 +219,20 @@ def construir_layout():
             ], subtitulo="¿El modelo sigue funcionando? Rendimiento con los partidos ya jugados y "
                          "cambios en sus entradas frente a las temporadas de entrenamiento."),
 
+            tarjeta("Reentrenamiento del modelo", [
+                html.Div([
+                    html.Button("Reentrenar ahora", id="btn-reentrenar", className="boton"),
+                    html.Div(id="mensaje-reentrenamiento"),
+                ], className="acciones-reentrenamiento"),
+                html.Div(id="ultimo-reentrenamiento"),
+                html.H4("Historial de intentos", className="titulo-seccion"),
+                html.Div(id="tabla-reentrenamientos"),
+                dcc.Interval(id="reloj-reentrenamiento", interval=5_000, disabled=True),
+            ], subtitulo="Champion/challenger: un modelo nuevo, entrenado con la temporada más "
+                         "reciente, reemplaza al de producción solo si predice mejor los mismos "
+                         "partidos. Se lanza solo cuando el monitoreo da alerta (como máximo uno "
+                         "por semana) o con el botón."),
+
             html.Div([
                 html.Div([html.Label("Temporada", htmlFor="filtro-temporada"),
                           dcc.Dropdown(id="filtro-temporada", clearable=False,
@@ -882,8 +896,9 @@ def figura_semanas(reporte: dict) -> go.Figure:
 
 def figura_deriva(reporte: dict) -> go.Figure:
     deriva = pd.DataFrame(reporte["deriva"])
-    if deriva.empty:
-        return figura_vacia("Sin predicciones en la temporada en producción.", 340)
+    chequeo = next(c for c in reporte["chequeos"] if c["chequeo"] == "deriva")
+    if deriva.empty or chequeo["valor"] is None:  # pocas predicciones: el PSI sería ruido
+        return figura_vacia(chequeo["detalle"], 340)
     deriva = deriva.sort_values("psi")  # la de mayor deriva queda arriba
     umbrales = reporte["umbrales"]["deriva_psi"]
     etiquetas = [f"{p:.2f} · {NIVELES[n][1].lower()}" if n != "ok" else ""
@@ -963,11 +978,122 @@ def actualizar_monitoreo(_, __):
     nota = (f"Reporte del {fecha_hora(reporte['generado_en'])}. Referencia: "
             f"{tramo['partidos_referencia']:,} partidos de {etiqueta_temporada(desde)} a "
             f"{etiqueta_temporada(hasta)}, días {tramo['dias_desde']} a {tramo['dias_hasta']} "
-            f"de cada temporada; producción: {tramo['partidos_produccion']} predicciones desde "
-            f"{etiqueta_temporada(tramo['temporada_produccion_desde'])}. Cada día se registra "
+            f"de cada temporada; producción: {tramo['partidos_produccion']} predicciones "
+            + (f"desde el {fecha_corta(tramo['produccion_desde'])}" if tramo["produccion_desde"]
+               else "(todavía ninguna)")
+            + ", partidos que el modelo no vio al entrenar ni al evaluarse. Cada día se registra "
             f"una copia en MLflow (experimento {reporte['umbrales']['experimento']}).")
     return (estado_monitoreo(reporte), figura_semanas(reporte), figura_deriva(reporte),
             tablas_monitoreo(reporte), nota)
+
+
+# ---------------------------------------------------------------------------
+# Reentrenamiento del modelo
+# ---------------------------------------------------------------------------
+
+DECISIONES = {
+    "promovido": ("✓", "Promovido", "ok"),
+    "no_promovido": ("✕", "No promovido", "neutro"),
+    "pospuesto": ("●", "Pospuesto", "advertencia"),
+    "sin_temporadas_nuevas": ("–", "Sin temporada nueva", "neutro"),
+}
+
+
+def chip_decision(decision: str | None):
+    icono, texto, clase = DECISIONES.get(decision, ("•", decision or "—", "neutro"))
+    return html.Span([html.Span(icono, className="icono"), texto], className=f"chip {clase}")
+
+
+def linea_intento(titulo: str, intento: dict):
+    return [
+        html.P([html.Span(titulo, className="chequeo-nombre"), chip_decision(intento["decision"]),
+                f"{fecha_hora(intento['fecha'])} · disparador: {intento['disparador']} · datos "
+                f"con corte {intento['datos_version']}"], className="estado-general"),
+        html.P(intento["motivo"], className="chequeo-detalle"),
+    ]
+
+
+def ultimo_reentrenamiento(historial: list[dict], en_curso: dict | None):
+    partes = []
+    if en_curso:
+        partes.append(html.P(f"Reentrenando desde {fecha_hora(en_curso['desde'])} "
+                             f"(disparador: {en_curso['disparador']})…", className="mensaje ok"))
+    if not historial:
+        return partes + [aviso("Todavía no hay reentrenamientos.")]
+    partes += linea_intento("Último intento", historial[0])
+    # La comparación más reciente, aunque el último intento no haya entrenado.
+    intento = next((h for h in historial if "challenger_log_loss" in h["metricas"]), None)
+    if intento is not None:
+        m = intento["metricas"]
+        if intento is not historial[0]:
+            partes += linea_intento("Última comparación", intento)
+        partes.append(html.Div([
+            kpi(f"Champion v{intento['campeon_version']}", f"{m['campeon_log_loss']:.4f}",
+                f"log loss · acierto {porcentaje(m['campeon_accuracy'])}"),
+            kpi(f"Challenger v{intento['challenger_version']}", f"{m['challenger_log_loss']:.4f}",
+                f"log loss · acierto {porcentaje(m['challenger_accuracy'])}"),
+            kpi("Diferencia", f"{m['diferencia_log_loss']:+.4f}",
+                f"IC 95%: {m['diferencia_ic95_inferior']:+.4f} a "
+                f"{m['diferencia_ic95_superior']:+.4f} (negativa: mejora el challenger)"),
+            kpi("Partidos comparados", f"{int(m['partidos'])}", "los mismos para los dos modelos"),
+        ], className="kpis"))
+    return partes
+
+
+def tabla_reentrenamientos(historial: list[dict]):
+    if not historial:
+        return aviso("Sin intentos registrados en MLflow.")
+    cuerpo = [html.Tr([
+        html.Td(fecha_hora(h["fecha"]), className="secundario"),
+        html.Td(h["disparador"]),
+        html.Td(chip_decision(h["decision"])),
+        html.Td(f"v{h['campeon_version']}", className="num"),
+        html.Td(f"v{h['challenger_version']}" if h["challenger_version"] else "—", className="num"),
+        html.Td(f"{h['metricas']['diferencia_log_loss']:+.4f}"
+                if "diferencia_log_loss" in h["metricas"] else "—", className="num"),
+    ]) for h in historial]
+    encabezado = html.Thead(html.Tr([
+        html.Th("Fecha"), html.Th("Disparador"), html.Th("Decisión"),
+        html.Th("Champion", className="num"), html.Th("Challenger", className="num"),
+        html.Th("Δ log loss", className="num")]))
+    return html.Div(html.Table([encabezado, html.Tbody(cuerpo)], className="tabla"),
+                    className="tabla-contenedor")
+
+
+@app.callback(
+    Output("mensaje-reentrenamiento", "children"),
+    Input("btn-reentrenar", "n_clicks"),
+    prevent_initial_call=True,
+)
+def lanzar_reentrenamiento(_):
+    try:
+        respuesta = sesion.post(f"{API_URL}/reentrenamiento", timeout=15)
+    except requests.RequestException:
+        return html.P("No se pudo contactar a la API.", className="mensaje error")
+    if respuesta.status_code == 202:
+        return html.P("Reentrenamiento iniciado: POST /reentrenamiento", className="mensaje ok")
+    return html.P(f"La API respondió {respuesta.status_code}: "
+                  f"{respuesta.json().get('detail', respuesta.text)}", className="mensaje error")
+
+
+@app.callback(
+    Output("ultimo-reentrenamiento", "children"), Output("tabla-reentrenamientos", "children"),
+    Output("reloj-reentrenamiento", "disabled"),
+    Input("version-datos", "data"), Input("reloj-predicciones", "n_intervals"),
+    Input("reloj-reentrenamiento", "n_intervals"), Input("mensaje-reentrenamiento", "children"),
+)
+def actualizar_reentrenamiento(*_):
+    try:
+        estado = api_get("/reentrenamiento", limite=8)
+    except requests.RequestException:
+        log.exception("Error al consultar el reentrenamiento")
+        return aviso("API no disponible."), None, True
+    historial = estado["historial"]
+    if historial is None:
+        return aviso("MLflow no responde: no se puede leer el historial."), None, True
+    en_curso = estado["en_curso"]
+    return (ultimo_reentrenamiento(historial, en_curso), tabla_reentrenamientos(historial),
+            en_curso is None)
 
 
 if __name__ == "__main__":
