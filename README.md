@@ -27,6 +27,8 @@ docker compose up -d --build
 docker compose ps
 ```
 
+Con `make` (macOS y Linux), `make up` hace los dos primeros pasos y `make` lista los demás atajos.
+
 | Servicio | URL |
 |---|---|
 | Dashboard (Dash) | http://localhost:8050 |
@@ -195,6 +197,30 @@ docker compose exec api python -m scripts.promover 1 --motivo "reversión"
 |---|---|
 | `POST /reentrenamiento` | Lanza un reentrenamiento en segundo plano |
 | `GET /reentrenamiento` | Reentrenamiento en curso, último resultado e historial de intentos |
+
+## Reproducibilidad y automatización
+
+Cada imagen instala versiones exactas verificadas por huella SHA-256 (`requirements.txt`, generado
+de `requirements.in` con pip-tools) sobre una imagen base fijada por su huella. Las pruebas fijan
+los resultados documentados, y una prueba de humo levanta toda la pila desde cero en un proyecto
+aparte y comprueba que reproduce el modelo, las predicciones y el reentrenamiento. GitHub Actions
+corre ambas en cada push a `main` y en cada pull request. Detalle en
+[`docs/07-automatizacion.md`](docs/07-automatizacion.md).
+
+```bash
+make pruebas
+```
+
+```bash
+make humo
+```
+
+| Comando | Qué hace |
+|---|---|
+| `make ci` | Pruebas y prueba de humo, como GitHub Actions |
+| `make entrenar`, `make monitorear`, `make reentrenar` | Los scripts del modelo sobre la pila levantada |
+| `make promover VERSION=1 MOTIVO="reversión"` | Mueve el alias `champion` |
+| `make dependencias` | Regenera los `requirements.txt` después de editar un `requirements.in` |
 
 ## Detener
 

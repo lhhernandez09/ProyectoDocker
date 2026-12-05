@@ -221,7 +221,8 @@ máxima 0). La comparación usa lo mismo que se sirvió.
 | `test_challenger_que_no_mejora_lo_suficiente_no_reemplaza` | Con una exigencia mayor, el champion se queda y el challenger queda registrado con su alias. Con pocos partidos, el intento se pospone sin entrenar |
 | `test_api_reentrenamiento_sin_modelo` | Sin modelo, `POST /reentrenamiento` responde 503 |
 
-El proyecto tiene ahora 66 pruebas automáticas.
+El proyecto tiene ahora 66 pruebas automáticas. La prueba de humo de la etapa 7 repite este reentrenamiento
+sobre la pila completa levantada desde cero (ver [`docs/07-automatizacion.md`](07-automatizacion.md)).
 
 ## 6.9 Limitaciones
 

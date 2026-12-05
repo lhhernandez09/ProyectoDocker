@@ -20,6 +20,7 @@ de lo que pide el entregable: problemática, API, arquitectura, base de datos y 
 | **Monitoreo** | Rendimiento, calibración y deriva (PSI) del modelo en producción, con un reporte diario en MLflow y una sección en el dashboard |
 | **Reentrenamiento** | Champion/challenger: ante una alerta del monitoreo se entrena un modelo con una temporada más y reemplaza al de producción solo si predice mejor los mismos partidos; reversible |
 | **Orquestación** | Docker Compose (`compose.yaml`), red interna y healthchecks |
+| **Reproducibilidad** | Dependencias con versión exacta y huella SHA-256, imágenes base fijadas por huella, 67 pruebas, prueba de humo de punta a punta, `Makefile` y GitHub Actions |
 | **Datos** | Copia fija versionada en `data/snapshot` (temporadas 2018-19 a 2026-27 hasta el corte), con huellas SHA-256. Se carga sola al crear la base |
 
 ### Cómo cumple cada criterio de la tarea
@@ -145,6 +146,9 @@ flowchart LR
 - **Usuarios sin privilegios.** `api` corre como `ubuntu`, `dash` como `dash` y `mlflow` como `mlflow`, no como root.
 - **Persistencia.** Los datos viven en el volumen `pg_data` y el registro de MLflow en `mlflow_datos`:
   sobreviven a `docker compose down`.
+- **Construcciones reproducibles.** Las imágenes base se usan por su huella y cada paquete de Python
+  se instala con versión exacta y huella SHA-256 (`--require-hashes`). Construir hoy o dentro de un
+  año da el mismo software (docs/07).
 
 ---
 
@@ -364,7 +368,12 @@ Cuando termina una ingesta, el dashboard se recarga solo con los datos nuevos.
 ```
 ProyectoDocker/
 ├── compose.yaml              # Orquestación: db, api, dash, mlflow (+ notebook "eda" y pruebas "test")
+├── compose.humo.yaml         # Ajustes de la prueba de humo: proyecto aparte, sin puertos ni ESPN
+├── Makefile                  # Atajos: up, pruebas, humo, ci, entrenar, reentrenar, dependencias...
 ├── .env.example              # Plantilla de variables (copiar a .env)
+├── .github/workflows/ci.yml  # GitHub Actions: pruebas, prueba de humo y dependencias al día
+├── scripts/
+│   └── humo.sh               # Prueba de punta a punta: pila desde cero, resultados y reentrenamiento
 ├── README.md                 # Arranque rápido
 ├── GUIA.md                   # Esta guía
 ├── data/
@@ -376,10 +385,12 @@ ProyectoDocker/
 │   ├── 04-despliegue.md
 │   ├── 05-monitoreo.md
 │   ├── 06-reentrenamiento.md
+│   ├── 07-automatizacion.md
 │   └── img/                  # Gráficas citadas en los documentos
 ├── notebooks/                # Contenedor opcional de análisis exploratorio (JupyterLab)
 │   ├── Dockerfile
-│   ├── requirements.txt
+│   ├── requirements.in       # Dependencias directas (se editan a mano)
+│   ├── requirements.txt      # Versiones exactas y huellas (make dependencias)
 │   └── 01_eda.ipynb          # EDA: calidad de datos, localía, baselines, fuga de información
 ├── db/
 │   ├── init/
@@ -388,12 +399,15 @@ ProyectoDocker/
 │   │   └── 03-snapshot.sh    # Carga la copia fija en una base nueva (verifica SHA-256)
 │   └── consultas_demo.sql    # Consultas para mostrar en clase (no se ejecuta al iniciar)
 ├── mlflow/                   # Contenedor MLflow: experimentos y registro de modelos
-│   ├── Dockerfile            # FROM python:3.12-slim; metadatos en SQLite, artefactos en el volumen
+│   ├── Dockerfile            # FROM python:3.12-slim@sha256:...; metadatos en SQLite, artefactos en el volumen
+│   ├── requirements.in
 │   └── requirements.txt
 ├── api/                      # Contenedor API-Ubuntu (también prepara datos y entrena el modelo)
-│   ├── Dockerfile            # FROM ubuntu:24.04; etapas "produccion" y "pruebas"
-│   ├── requirements.txt
-│   ├── requirements-dev.txt  # pytest (solo en la etapa de pruebas)
+│   ├── Dockerfile            # FROM ubuntu:24.04@sha256:...; etapas "produccion" y "pruebas"
+│   ├── requirements.in       # Dependencias directas (se editan a mano)
+│   ├── requirements.txt      # Versiones exactas y huellas (make dependencias)
+│   ├── requirements-dev.in   # pytest (solo en la etapa de pruebas)
+│   ├── requirements-dev.txt
 │   ├── params.yaml           # Parámetros versionados: población, división, Elo, candidatos, criterios
 │   ├── app/
 │   │   ├── main.py           # Endpoints FastAPI, arranque y sincronización automática
@@ -424,9 +438,10 @@ ProyectoDocker/
 │   │   ├── monitorear.py     # Reporte de monitoreo en la terminal (--registrar: también en MLflow)
 │   │   ├── reentrenar.py     # Reentrenamiento champion/challenger desde la terminal
 │   │   └── promover.py       # Mueve el alias champion: promoción manual o reversión
-│   └── tests/                # Pruebas automáticas (pytest): validación, sin fuga, entrenamiento, servicio, monitoreo, reentrenamiento
+│   └── tests/                # 67 pruebas (pytest): validación, sin fuga, entrenamiento, servicio, monitoreo, reentrenamiento y resultados documentados
 └── dash/                     # Contenedor Python-Dash
-    ├── Dockerfile            # FROM python:3.12-slim + Gunicorn
+    ├── Dockerfile            # FROM python:3.12-slim@sha256:... + Gunicorn
+    ├── requirements.in
     ├── requirements.txt
     ├── app.py                # Layout, callbacks y gráficas
     └── assets/estilos.css    # Estilos (Dash los carga automáticamente)
@@ -497,6 +512,9 @@ docker compose exec -T db psql -U nba_user -d nba < db/consultas_demo.sql
 ---
 
 ## 12. Comandos útiles
+
+`make` (sin argumentos) lista los atajos del `Makefile`: `make up`, `make pruebas`, `make humo`,
+`make logs SERVICIO=api`, `make reentrenar`, etc. Debajo, los comandos de Docker equivalentes.
 
 ```bash
 docker compose logs -f api
