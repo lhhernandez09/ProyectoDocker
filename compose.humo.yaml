@@ -1,0 +1,15 @@
+# Ajustes para la prueba de humo (scripts/humo.sh, make humo, GitHub Actions). Se combina con
+# compose.yaml en un proyecto aparte ("nba-humo"): contenedores y volúmenes propios, sin puertos
+# publicados y sin sincronización con ESPN, para que no choque con la pila que ya esté corriendo y
+# para que el resultado dependa solo de la copia fija.
+services:
+  db:
+    ports: !reset []
+  mlflow:
+    ports: !reset []
+  api:
+    ports: !reset []
+    environment:
+      SINCRONIZACION_MINUTOS: "0"
+  dash:
+    ports: !reset []

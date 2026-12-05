@@ -92,6 +92,7 @@ services:
     environment:
       MLFLOW_TRACKING_URI: http://mlflow:5000
       MLFLOW_SUPPRESS_PRINTING_URL_TO_STDOUT: "true"
+      GIT_PYTHON_REFRESH: quiet
       GIT_COMMIT: ${GIT_COMMIT:-desconocido}
     volumes:
       - ./data/snapshot:/datos/snapshot:ro
