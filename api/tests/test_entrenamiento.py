@@ -90,6 +90,17 @@ def test_calidad_con_la_copia_fija(resultado):
     assert resultado.metricas_prueba["log_loss"] <= resultado.referencia_prueba["log_loss"]
 
 
+def test_resultados_documentados(resultado):
+    """Los números de docs/03 (sección 3.5) salen de este código con la copia fija. Si esta prueba
+    falla, cambió el resultado: hay que revisar por qué y actualizar la documentación. La
+    tolerancia cubre las diferencias de redondeo entre procesadores (amd64 en CI, arm64 en Mac)."""
+    assert resultado.elegido.nombre == "regresion_logistica[diferencias](C=1.0)"
+    m = resultado.metricas_prueba
+    assert m["log_loss"] == pytest.approx(0.6000, abs=5e-4)
+    assert m["accuracy"] == pytest.approx(0.684, abs=2e-3)
+    assert resultado.referencia_prueba["log_loss"] == pytest.approx(0.6013, abs=5e-4)
+
+
 # --- Registro en MLflow (en una carpeta temporal, sin servidor: fixture mlflow_local) ---------
 
 

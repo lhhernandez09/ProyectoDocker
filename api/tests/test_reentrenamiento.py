@@ -77,6 +77,9 @@ def test_challenger_gana_se_promueve_y_se_puede_revertir(con_campeon, parametros
     comp = intento["comparacion"]
     assert comp["partidos"] == 311
     assert comp["challenger"]["log_loss"] < comp["campeon"]["log_loss"]
+    # Los números de docs/06 (sección "Con la copia fija").
+    assert comp["campeon"]["log_loss"] == pytest.approx(0.6266, abs=5e-4)
+    assert comp["challenger"]["log_loss"] == pytest.approx(0.6253, abs=5e-4)
     assert intento["decision"] == "promovido"
     assert intento["challenger_version"] == 2
 
