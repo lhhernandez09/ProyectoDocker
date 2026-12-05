@@ -90,3 +90,29 @@ monitoreo:
   intervalos_psi: 10
   # Horas máximas desde la última ingesta completada (la sincronización corre cada hora).
   frescura_horas: 6
+
+reentrenamiento:
+  # Champion/challenger (docs/06-reentrenamiento.md). El challenger usa la misma rejilla de
+  # candidatos, pero con la división recorrida hasta la temporada en curso P:
+  #   entrenamiento [primera_temporada, P-2], validación [P-1], prueba [P]
+  # y se compara con el champion en los mismos partidos terminados de P.
+  experimento: nba-gana-local-reentrenamiento
+  primera_temporada: 2019
+  # Partidos terminados de P necesarios para comparar (con menos, el intento se pospone).
+  min_partidos_comparacion: 200
+  # El challenger reemplaza al champion solo si en esos partidos:
+  #   - su log loss es menor que el del champion menos la mejora mínima,
+  #   - con 95% de confianza no es peor que el champion por más del margen de no inferioridad
+  #     (límite superior del IC de la diferencia pareada de log loss),
+  #   - su log loss es menor que el de la probabilidad constante (entrenamiento.criterios), y
+  #   - su calibración global no da alerta.
+  promocion:
+    mejora_minima_log_loss: 0.0
+    margen_no_inferioridad: 0.01
+    calibracion_z_max: 3
+  # La API lanza un reentrenamiento cuando el monitoreo llega a este estado, como máximo una vez
+  # cada cada_dias días.
+  automatico:
+    activo: true
+    estado_minimo: alerta
+    cada_dias: 7

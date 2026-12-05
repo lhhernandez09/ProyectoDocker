@@ -2,7 +2,8 @@
 
 - Expone los datos almacenados en PostgreSQL para el dashboard (Dash).
 - Permite lanzar la obtención de datos desde la API de ESPN (ETL).
-- Sirve las predicciones del modelo en producción (champion de MLflow) y su monitoreo.
+- Sirve las predicciones del modelo en producción (champion de MLflow), su monitoreo y su
+  reentrenamiento (champion/challenger).
 - Documentación interactiva en /docs (Swagger UI).
 """
 import asyncio
@@ -15,7 +16,7 @@ from typing import Literal
 from fastapi import FastAPI, HTTPException, Query, status
 from pydantic import BaseModel, Field, model_validator
 
-from . import config, consultas, ingesta, monitoreo, predicciones
+from . import config, consultas, ingesta, monitoreo, predicciones, reentrenamiento
 from .db import consultar_uno, pool
 from .ml import datos
 from .ml.servicio import SinModelo
@@ -71,10 +72,15 @@ async def ciclo_de_vida(_: FastAPI):
     pool.open(wait=True, timeout=60)
     ingesta.marcar_interrumpidas()
     predicciones.asegurar_tabla()
-    # Después de cada ingesta: recalcular las predicciones con los datos nuevos y, una vez al día,
-    # registrar el reporte de monitoreo en MLflow.
-    ingesta.al_terminar.append(predicciones.actualizar_sin_fallar)
-    ingesta.al_terminar.append(monitoreo.registrar_si_corresponde_sin_fallar)
+    # Después de cada ingesta: seguir el alias champion de MLflow, recalcular las predicciones con
+    # los datos nuevos, registrar el reporte de monitoreo (una vez al día) y, si el monitoreo da
+    # alerta, lanzar un reentrenamiento (como máximo uno por semana).
+    ingesta.al_terminar.extend([
+        predicciones.seguir_alias_sin_fallar,
+        predicciones.actualizar_sin_fallar,
+        monitoreo.registrar_si_corresponde_sin_fallar,
+        reentrenamiento.revisar_sin_fallar,
+    ])
     tareas = [asyncio.create_task(preparar_modelo())]
     # En el primer arranque se descarga el catálogo de equipos.
     if consultar_uno("SELECT COUNT(*) AS n FROM equipos WHERE es_nba")["n"] == 0:
@@ -321,3 +327,30 @@ def registrar_monitoreo():
     except SinModelo as error:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error))
     return {"run_id": run_id, "estado": reporte["estado"]}
+
+
+# ---------------------------------------------------------------------------
+# Reentrenamiento (champion/challenger)
+# ---------------------------------------------------------------------------
+
+@app.get("/reentrenamiento", tags=["Reentrenamiento"],
+         summary="Reentrenamiento en curso, último resultado e historial de intentos en MLflow")
+def ver_reentrenamiento(limite: int = Query(10, ge=1, le=100)):
+    try:
+        historial = reentrenamiento.historial(limite)
+    except Exception as error:  # MLflow caído: el estado en memoria sigue disponible
+        log.warning("No se pudo leer el historial de reentrenamientos: %s", error)
+        historial = None
+    return {**reentrenamiento.estado(), "historial": historial}
+
+
+@app.post("/reentrenamiento", tags=["Reentrenamiento"], status_code=status.HTTP_202_ACCEPTED,
+          summary="Entrena un challenger con los datos de la base y lo compara con el champion")
+def lanzar_reentrenamiento():
+    try:
+        reentrenamiento.en_segundo_plano("manual (API)")
+    except SinModelo as error:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(error))
+    except reentrenamiento.ReentrenamientoEnCurso as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error))
+    return {"mensaje": "Reentrenamiento iniciado. Consulta GET /reentrenamiento para el resultado."}

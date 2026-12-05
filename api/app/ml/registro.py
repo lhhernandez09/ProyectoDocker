@@ -7,7 +7,9 @@ Cada entrenamiento crea, en el experimento de params.yaml:
 
 El modelo se registra como una nueva versión de entrenamiento.modelo_registrado. Solo recibe el
 alias "champion" (el que sirve la API) si cumple los criterios de éxito y no hay otro campeón,
-o si se pide de forma explícita con promover=True.
+o si se pide de forma explícita con promover=True. Un challenger del reentrenamiento (etapa 6) se
+registra con decidir_alias=False: el alias lo decide la comparación con el champion
+(reentrenamiento.py).
 """
 import hashlib
 import json
@@ -30,6 +32,7 @@ from .entrenamiento import OBJETIVO, ReferenciaElo, Resultado  # noqa: E402
 from .preparacion import Preparacion  # noqa: E402
 
 ALIAS_CAMPEON = "champion"
+ALIAS_RETADOR = "challenger"
 # Tipos que skops acepta al cargar el modelo, además de los de scikit-learn.
 TIPOS_CONFIABLES = ["numpy.dtype", f"{ReferenciaElo.__module__}.{ReferenciaElo.__qualname__}"]
 
@@ -91,20 +94,32 @@ def campeon_actual(nombre: str, cliente: MlflowClient | None = None):
 
 
 def registrar(resultado: Resultado, prep: Preparacion, parametros: dict,
-              promover: bool = False) -> dict:
-    """Registra el entrenamiento y el modelo. Devuelve los identificadores y la decisión."""
+              promover: bool = False, *, rol: str = "inicial",
+              directorio_datos: Path | None = None, etiquetas: dict | None = None,
+              decidir_alias: bool = True) -> dict:
+    """Registra el entrenamiento y el modelo. Devuelve los identificadores y la decisión.
+
+    directorio_datos: copia fija con que se entrenó; se archiva completa en la corrida (artefacto
+    datos/) para poder repetir el entrenamiento. Por omisión es la de params.yaml.
+    """
     cfg = parametros["entrenamiento"]
-    manifiesto = Path(parametros["datos"]["snapshot"]) / "MANIFEST.json"
+    copia = Path(directorio_datos or parametros["datos"]["snapshot"])
+    manifiesto = copia / "MANIFEST.json"
+    corte = json.loads(manifiesto.read_text())["corte"] if manifiesto.exists() else ""
     mlflow.set_experiment(cfg["experimento"])
 
-    with mlflow.start_run(run_name=f"entrenamiento datos {prep.version_datos}") as corrida:
+    nombre_corrida = f"{'entrenamiento' if rol == 'inicial' else rol} datos {prep.version_datos}"
+    with mlflow.start_run(run_name=nombre_corrida) as corrida:
         mlflow.set_tags({
             "datos.version": prep.version_datos,
+            "datos.corte": corte,
             "datos.manifiesto_sha256": datos.sha256(manifiesto) if manifiesto.exists() else "",
             "codigo.sha256": huella_codigo(),
             "params.sha256": datos.sha256(datos.PARAMETROS),
             "git.commit": os.environ.get("GIT_COMMIT", "desconocido"),
             "modelo.elegido": resultado.elegido.nombre,
+            "modelo.rol": rol,
+            **(etiquetas or {}),
         })
         mlflow.log_params(_aplanar({k: v for k, v in parametros.items() if k != "entrenamiento"}))
         mlflow.log_params({
@@ -172,13 +187,15 @@ def registrar(resultado: Resultado, prep: Preparacion, parametros: dict,
             plt.close(figura)
             mlflow.log_artifacts(str(carpeta), artifact_path="evaluacion")
         mlflow.log_artifact(str(datos.PARAMETROS), artifact_path="configuracion")
+        if directorio_datos is not None:
+            mlflow.log_artifacts(str(directorio_datos), artifact_path="datos")
 
     return _decidir_alias(resultado, info, cfg, corrida.info.run_id,
-                          corrida.info.experiment_id, promover)
+                          corrida.info.experiment_id, promover, decidir_alias)
 
 
 def _decidir_alias(resultado: Resultado, info, cfg: dict, run_id: str, experimento_id: str,
-                   promover: bool) -> dict:
+                   promover: bool, decidir_alias: bool = True) -> dict:
     cliente = MlflowClient()
     nombre, version = cfg["modelo_registrado"], str(info.registered_model_version)
     m = resultado.metricas_prueba
@@ -186,12 +203,16 @@ def _decidir_alias(resultado: Resultado, info, cfg: dict, run_id: str, experimen
         nombre, version,
         description=(f"{resultado.elegido.nombre}. Prueba: log loss {m['log_loss']:.4f}, "
                      f"accuracy {m['accuracy']:.3f}. Corrida {run_id}."))
-    cliente.set_model_version_tag(nombre, version, "criterios_exito",
-                                  "cumple" if resultado.cumple_criterios else "no cumple")
+    criterios = "cumple" if resultado.cumple_criterios else "no cumple"
+    if not decidir_alias:  # challenger: la promoción la decide la comparación con el champion
+        criterios += " (informativo: decide la comparación con el champion)"
+    cliente.set_model_version_tag(nombre, version, "criterios_exito", criterios)
     cliente.set_model_version_tag(nombre, version, "prueba_log_loss", f"{m['log_loss']:.4f}")
 
     anterior = campeon_actual(nombre, cliente)
-    if not resultado.cumple_criterios:
+    if not decidir_alias:
+        decision = "registrada sin cambiar el alias"
+    elif not resultado.cumple_criterios:
         decision = "no se promueve: no cumple los criterios de éxito"
     elif anterior is not None and not promover:
         decision = (f"no se promueve: la versión {anterior.version} ya es {ALIAS_CAMPEON} "

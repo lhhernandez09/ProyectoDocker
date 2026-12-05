@@ -24,6 +24,7 @@ from psycopg.types.json import Jsonb
 
 from .db import consultar, pool
 from .ml import datos, preparacion
+from .ml.registro import campeon_actual
 from .ml.servicio import ModeloEnProduccion, SinModelo, cargar_campeon, predecir
 
 log = logging.getLogger("predicciones")
@@ -118,6 +119,28 @@ def cargar_modelo() -> ModeloEnProduccion:
     if anterior is None or anterior.version != modelo.version:
         log.info("Modelo en producción: %s versión %s", modelo.nombre, modelo.version)
     return modelo
+
+
+def seguir_alias() -> bool:
+    """Si el alias champion apunta a otra versión (reentrenamiento, reversión manual o cambio
+    desde la interfaz de MLflow), carga esa versión. Devuelve True si cambió el modelo."""
+    modelo = _estado["modelo"]
+    if modelo is None:
+        return False
+    actual = campeon_actual(modelo.nombre)
+    if actual is None or int(actual.version) == modelo.version:
+        return False
+    log.info("El alias champion cambió de la versión %s a la %s", modelo.version, actual.version)
+    cargar_modelo()
+    return True
+
+
+def seguir_alias_sin_fallar() -> None:
+    try:
+        seguir_alias()
+    except Exception as error:
+        _estado["error"] = f"No se pudo consultar el alias champion: {error}"
+        log.exception("No se pudo consultar el alias champion")
 
 
 def actualizar() -> dict:
