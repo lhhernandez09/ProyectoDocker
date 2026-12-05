@@ -109,8 +109,8 @@ copia fija (entrenamiento):
 docker compose exec api python -m scripts.preparar_datos --paridad
 ```
 
-Pruebas automáticas (validación, características sin fuga, entrenamiento, registro, servicio
-y monitoreo del modelo):
+Pruebas automáticas (validación, características sin fuga, entrenamiento, registro, servicio,
+monitoreo y reentrenamiento del modelo):
 
 ```bash
 docker compose --profile test run --rm pruebas
@@ -171,6 +171,30 @@ docker compose exec api python -m scripts.monitorear
 |---|---|
 | `GET /monitoreo` | Estado general, chequeos, deriva por entrada y rendimiento por semana |
 | `POST /monitoreo/registrar` | Guarda el reporte actual como corrida de MLflow |
+
+## Reentrenamiento (champion/challenger)
+
+Cuando el monitoreo da alerta (como máximo una vez por semana), o a pedido, la API exporta de la
+base una copia fija de los datos y entrena un *challenger* con una temporada más. Luego lo compara
+con el *champion* en los mismos partidos de la temporada en curso y lo promueve solo si predice
+mejor. La API carga el modelo nuevo de inmediato. La copia de datos, la comparación partido por
+partido y la decisión quedan en MLflow (experimento `nba-gana-local-reentrenamiento`). Detalle y
+resultados en [`docs/06-reentrenamiento.md`](docs/06-reentrenamiento.md).
+
+```bash
+docker compose exec api python -m scripts.reentrenar
+```
+
+Regresar a una versión anterior:
+
+```bash
+docker compose exec api python -m scripts.promover 1 --motivo "reversión"
+```
+
+| Endpoint | Qué hace |
+|---|---|
+| `POST /reentrenamiento` | Lanza un reentrenamiento en segundo plano |
+| `GET /reentrenamiento` | Reentrenamiento en curso, último resultado e historial de intentos |
 
 ## Detener
 

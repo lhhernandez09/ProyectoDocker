@@ -175,6 +175,9 @@ dirección en la calibración. Es la señal de entrada de la etapa 6: entrenar u
 que incluya la temporada 2025-26 y compararlo con el *champion* sobre los mismos partidos antes de
 promoverlo.
 
+Resultado: el 4 de diciembre la alerta lanzó sola el reentrenamiento, y el challenger (versión 4)
+reemplazó al champion. Ver [`docs/06-reentrenamiento.md`](06-reentrenamiento.md).
+
 ## 5.6 Evidencia
 
 **Pruebas automáticas** ([`api/tests/test_monitoreo.py`](../api/tests/test_monitoreo.py), 21
