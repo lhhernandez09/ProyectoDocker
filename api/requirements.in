@@ -1,0 +1,18 @@
+fastapi>=0.115,<1
+uvicorn[standard]>=0.32,<1
+httpx>=0.27,<1
+psycopg[binary]>=3.2,<4
+psycopg-pool>=3.2,<4
+tzdata>=2024.1
+# Datos y modelo (la misma imagen entrena y sirve predicciones)
+pandas>=2.2,<3
+numpy>=2.0,<3
+pandera>=0.24,<1
+pyyaml>=6.0,<7
+# Versiones exactas: el modelo se guarda serializado y el cliente de MLflow debe coincidir con el
+# servidor (mlflow/requirements.in).
+scikit-learn==1.9.1
+mlflow-skinny==3.18.0
+# Formato seguro del modelo (no ejecuta código al cargarlo, a diferencia de pickle).
+skops==0.16.0
+matplotlib>=3.9,<4

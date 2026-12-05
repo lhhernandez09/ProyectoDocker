@@ -2,7 +2,8 @@
 # Etapas:
 #   produccion  imagen que corre la API (la que usa compose por defecto)
 #   pruebas     produccion + pytest y las pruebas automáticas
-FROM ubuntu:24.04 AS produccion
+# Imagen base fijada por su huella (índice multiplataforma: sirve en amd64 y arm64).
+FROM ubuntu:24.04@sha256:261d8cb462e9e7dba34577fd5e443220b1d9cc650157958bbab4523a5c5124e2 AS produccion
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -18,8 +19,12 @@ RUN apt-get update \
 RUN python3 -m venv /opt/venv
 
 WORKDIR /app
+# requirements.txt: versiones exactas de todos los paquetes con su huella SHA-256 (generado de
+# requirements.in con `make dependencias`). --require-hashes rechaza cualquier archivo distinto
+# y --no-deps impide instalar algo que no esté en la lista; pip check confirma que está completa.
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --require-hashes --no-deps -r requirements.txt \
+    && pip check
 
 COPY params.yaml .
 COPY app ./app
@@ -34,7 +39,8 @@ CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
 FROM produccion AS pruebas
 USER root
 COPY requirements-dev.txt .
-RUN pip install --no-cache-dir -r requirements-dev.txt
+RUN pip install --no-cache-dir --require-hashes --no-deps -r requirements-dev.txt \
+    && pip check
 COPY tests ./tests
 USER ubuntu
 CMD ["pytest", "-q", "-p", "no:cacheprovider", "tests"]
