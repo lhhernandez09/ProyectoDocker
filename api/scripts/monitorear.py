@@ -33,8 +33,8 @@ def main() -> int:
     tramo = rep["tramo"]
     print(f"Modelo {modelo.nombre} versión {modelo.version} | estado general: "
           f"{rep['estado'].upper()}")
-    print(f"Producción: {tramo['partidos_produccion']} predicciones desde la temporada "
-          f"{tramo['temporada_produccion_desde']} | referencia: {tramo['partidos_referencia']} "
+    print(f"Producción: {tramo['partidos_produccion']} predicciones desde el "
+          f"{tramo['produccion_desde'] or '—'} | referencia: {tramo['partidos_referencia']} "
           f"partidos de {tramo['temporadas_referencia'][0]}-{tramo['temporadas_referencia'][1]}, "
           f"días {tramo['dias_desde']} a {tramo['dias_hasta']} de la temporada\n")
     for chequeo in rep["chequeos"]:

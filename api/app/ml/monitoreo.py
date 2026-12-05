@@ -203,15 +203,24 @@ def evaluar(produccion: pd.DataFrame, referencia: pd.DataFrame, columnas: list[s
                     "Sin partidos terminados"),
     })
 
-    peor_columna = tabla_deriva.iloc[0] if not tabla_deriva.empty else None
-    chequeos.append({
-        "chequeo": "deriva",
-        "nivel": peor(tabla_deriva["nivel"]) if peor_columna is not None else "ok",
-        "valor": float(peor_columna["psi"]) if peor_columna is not None else None,
-        "detalle": (f"PSI máximo {peor_columna['psi']:.3f} en {peor_columna['columna']}; "
-                    f"{int((tabla_deriva['nivel'] != 'ok').sum())} de {len(tabla_deriva)} "
-                    "columnas con cambio" if peor_columna is not None else "Sin datos"),
-    })
+    # Con pocas predicciones el PSI es ruido (intervalos casi vacíos): se muestra, no se juzga.
+    if len(produccion) < cfg["min_partidos"]:
+        tabla_deriva["nivel"] = "ok"
+        chequeos.append({
+            "chequeo": "deriva", "nivel": "ok", "valor": None,
+            "detalle": (f"Solo {len(produccion)} predicciones; se juzga a partir de "
+                        f"{cfg['min_partidos']}"),
+        })
+    else:
+        peor_columna = tabla_deriva.iloc[0]
+        chequeos.append({
+            "chequeo": "deriva",
+            "nivel": peor(tabla_deriva["nivel"]),
+            "valor": float(peor_columna["psi"]),
+            "detalle": (f"PSI máximo {peor_columna['psi']:.3f} en {peor_columna['columna']}; "
+                        f"{int((tabla_deriva['nivel'] != 'ok').sum())} de {len(tabla_deriva)} "
+                        "columnas con cambio"),
+        })
 
     chequeos.append({
         "chequeo": "frescura",

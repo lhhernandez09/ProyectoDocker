@@ -164,6 +164,9 @@ def test_con_pocos_partidos_no_se_juzga(escenario):
     assert nivel_de(reporte, "rendimiento") == "ok"
     assert nivel_de(reporte, "calibracion") == "ok"
     assert "Solo 50 partidos" in reporte["chequeos"][0]["detalle"]
+    # Con 50 predicciones el PSI es ruido: se calcula, pero no se juzga.
+    assert nivel_de(reporte, "deriva") == "ok"
+    assert (reporte["deriva"]["nivel"] == "ok").all()
 
 
 @pytest.mark.parametrize("horas, sin_prediccion, frescura, cobertura", [

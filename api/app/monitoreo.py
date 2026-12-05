@@ -33,7 +33,7 @@ SELECT pr.partido_id, pr.prob_local, pr.origen, pr.entradas, p.fecha,
 FROM predicciones pr
 JOIN partidos p ON p.partido_id = pr.partido_id
 WHERE pr.modelo_nombre = %(nombre)s AND pr.modelo_version = %(version)s
-  AND p.temporada > %(fin_prueba)s
+  AND (p.temporada > %(fin_prueba)s OR p.fecha > %(corte)s)
 """
 
 TERMINADOS_SIN_PREDICCION = """
@@ -41,7 +41,7 @@ SELECT COUNT(*) AS n
 FROM partidos p
 JOIN equipos l ON l.equipo_id = p.equipo_local_id
 JOIN equipos v ON v.equipo_id = p.equipo_visitante_id
-WHERE p.completado AND p.temporada > %(fin_prueba)s
+WHERE p.completado AND (p.temporada > %(fin_prueba)s OR p.fecha > %(corte)s)
   AND p.tipo_temporada = ANY(%(tipos)s) AND l.es_nba AND v.es_nba
   AND NOT EXISTS (SELECT 1 FROM predicciones pr
                   WHERE pr.partido_id = p.partido_id AND pr.modelo_nombre = %(nombre)s
@@ -67,9 +67,15 @@ def calcular() -> dict:
     division = {k: json.loads(modelo.parametros[f"division.{k}"])
                 for k in ("entrenamiento", "validacion", "prueba")}
     fin_prueba = division["prueba"][1]
+    # Producción = partidos que el modelo no vio al entrenar ni al evaluarse: los de temporadas
+    # posteriores a la de prueba y los posteriores al corte de sus datos. Para un challenger
+    # promovido a mitad de temporada, la temporada en curso fue su prueba: cuentan los partidos
+    # después del corte. Los modelos sin la etiqueta datos.corte solo usan la temporada.
+    corte = modelo.etiquetas.get("datos.corte") or None
+    ventana = {"nombre": modelo.nombre, "version": modelo.version, "fin_prueba": fin_prueba,
+               "corte": corte or "9999-12-31"}
 
-    filas = consultar(PREDICCIONES, {"nombre": modelo.nombre, "version": modelo.version,
-                                     "fin_prueba": fin_prueba})
+    filas = consultar(PREDICCIONES, ventana)
     produccion = pd.DataFrame([
         {**f["entradas"], "partido_id": f["partido_id"], "prob_local": f["prob_local"],
          "origen": f["origen"], "fecha": f["fecha"], "y": f["y"]} for f in filas
@@ -94,8 +100,7 @@ def calcular() -> dict:
     horas = ((datetime.now(timezone.utc) - ingesta["en"]).total_seconds() / 3600
              if ingesta and ingesta["en"] else None)
     sin_prediccion = consultar_uno(TERMINADOS_SIN_PREDICCION, {
-        "fin_prueba": fin_prueba, "tipos": parametros["datos"]["tipos_temporada"],
-        "nombre": modelo.nombre, "version": modelo.version})["n"]
+        **ventana, "tipos": parametros["datos"]["tipos_temporada"]})["n"]
 
     reporte = mon.evaluar(produccion, referencia, modelo.columnas, modelo.metricas_prueba,
                           horas, sin_prediccion, cfg)
@@ -107,7 +112,8 @@ def calcular() -> dict:
                   "temporadas_referencia": [division["entrenamiento"][0],
                                             division["validacion"][1]],
                   "partidos_referencia": len(referencia), "partidos_produccion": len(produccion),
-                  "temporada_produccion_desde": fin_prueba + 1},
+                  "temporada_produccion_desde": fin_prueba + 1, "corte_datos": corte,
+                  "produccion_desde": produccion["fecha"].min() if len(produccion) else None},
         "umbrales": cfg,
     })
     return reporte
